@@ -11,40 +11,69 @@ templ Layout(title string, items []watchlist.Item) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>{ title }</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"/>
+<link rel="stylesheet" href="/static/css/app.css"/>
 <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
 <main class="container">
-<nav>
+<nav class="app-nav">
 <ul>
-<li><strong>Insider + Earnings Tracker</strong></li>
+<li><strong class="brand">Insider + Earnings Tracker</strong></li>
 </ul>
 <ul>
-<li><a href="/">Home</a></li>
-<li><a href="/watchlist">Watchlist</a></li>
+<li><a class="nav-link" href="/">Home</a></li>
+<li><a class="nav-link" href="/watchlist">Watchlist</a></li>
 </ul>
 </nav>
 
 if title == "Home" {
-<section>
-<h1>Home</h1>
-<p>Track tickers, earnings reactions, and insider activity.</p>
+<section class="hero">
+<div class="panel">
+<div class="kicker">Market Intelligence</div>
+<h1>Track earnings reactions and insider signals.</h1>
+<p>
+A lightweight finance dashboard for monitoring companies, upcoming earnings catalysts,
+and insider transaction activity.
+</p>
 
-<article>
-<h3>Current build status</h3>
+<div class="stat-grid">
+<div class="stat-card">
+<div class="stat-label">Backend</div>
+<div class="stat-value">Go</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Database</div>
+<div class="stat-value">SQLite</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">UI</div>
+<div class="stat-value">HTMX</div>
+</div>
+</div>
+</div>
+
+<div class="panel">
+<div class="kicker">Build Status</div>
+<h3>Core system online</h3>
 <ul>
-<li>Go server is running.</li>
-<li>Chi router is working.</li>
-<li>templ is rendering HTML.</li>
-<li>SQLite database is connected.</li>
+<li>Chi routing is active.</li>
+<li>templ renders pages.</li>
+<li>SQLite persists watchlist data.</li>
+<li>Static assets are served locally.</li>
 </ul>
-</article>
+</div>
 </section>
 } else if title == "Watchlist" {
 <section>
-<h1>Watchlist</h1>
-<p>Add tickers you want to track for earnings and insider activity.</p>
+<div class="panel">
+<div class="kicker">Watchlist</div>
+<h1>Tracked tickers</h1>
+<p>Add companies you want to monitor for earnings moves and insider activity.</p>
+</div>
 
+<div class="watchlist-grid">
+<div class="panel">
+<h3>Add ticker</h3>
 <form method="post" action="/watchlist">
 <label for="ticker">Ticker</label>
 <input id="ticker" name="ticker" placeholder="AAPL" autocomplete="off" required/>
@@ -54,12 +83,17 @@ if title == "Home" {
 
 <button type="submit">Add ticker</button>
 </form>
+</div>
 
-<h2>Tracked tickers</h2>
+<div class="panel">
+<h3>Companies</h3>
 
 if len(items) == 0 {
-<p>No tickers tracked yet.</p>
+<div class="empty-state">
+No tickers tracked yet. Add your first company from the form.
+</div>
 } else {
+<div class="table-wrap">
 <table>
 <thead>
 <tr>
@@ -72,7 +106,7 @@ if len(items) == 0 {
 <tbody>
 for _, item := range items {
 <tr>
-<td>{ item.Ticker }</td>
+<td><span class="ticker-pill">{ item.Ticker }</span></td>
 <td>{ item.CompanyName }</td>
 <td>{ item.CreatedAt }</td>
 <td>
@@ -84,7 +118,10 @@ for _, item := range items {
 }
 </tbody>
 </table>
+</div>
 }
+</div>
+</div>
 </section>
 }
 </main>
