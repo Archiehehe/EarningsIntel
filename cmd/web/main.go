@@ -17,6 +17,14 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+type earningsClients struct {
+	fmp           *marketdata.FMPEarningsClient
+	fmpCalendar   *marketdata.FMPEarningsCalendarClient
+	alpha         *marketdata.AlphaVantageEarningsClient
+	alphaCalendar *marketdata.AlphaVantageCalendarClient
+	prices        *marketdata.TwelveDataPriceClient
+}
+
 func main() {
 	cfg := config.Load()
 
@@ -29,11 +37,13 @@ func main() {
 	watchlistRepo := watchlist.NewRepository(db)
 	earningsRepo := earnings.NewRepository(db)
 
-	fmpClient := marketdata.NewFMPEarningsClient(cfg.FMPAPIKey)
-	fmpCalendarClient := marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey)
-	alphaClient := marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey)
-	alphaCalendarClient := marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey)
-	priceClient := marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey)
+	clients := earningsClients{
+		fmp:           marketdata.NewFMPEarningsClient(cfg.FMPAPIKey),
+		fmpCalendar:   marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey),
+		alpha:         marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey),
+		alphaCalendar: marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey),
+		prices:        marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey),
+	}
 
 	r := chi.NewRouter()
 
@@ -44,7 +54,7 @@ func main() {
 	})
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		templates.Layout("Home", nil).Render(r.Context(), w)
+		templates.Layout("Home", nil, "").Render(r.Context(), w)
 	})
 
 	r.Get("/watchlist", func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +64,22 @@ func main() {
 			return
 		}
 
-		templates.Layout("Watchlist", items).Render(r.Context(), w)
+		bulkMessage := ""
+
+		switch r.URL.Query().Get("bulk") {
+		case "done":
+			bulkMessage = fmt.Sprintf(
+				"Bulk sync finished: %s synced, %s failed.",
+				r.URL.Query().Get("synced"),
+				r.URL.Query().Get("failed"),
+			)
+		case "missing_provider":
+			bulkMessage = "No earnings provider key found. Add FMP_API_KEY or ALPHA_VANTAGE_API_KEY to .env."
+		case "added":
+			bulkMessage = fmt.Sprintf("%s tickers added.", r.URL.Query().Get("count"))
+		}
+
+		templates.Layout("Watchlist", items, bulkMessage).Render(r.Context(), w)
 	})
 
 	r.Post("/watchlist", func(w http.ResponseWriter, r *http.Request) {
@@ -82,12 +107,16 @@ func main() {
 				companyName = ticker
 			}
 
+			if strings.TrimSpace(companyName) == "" {
+				companyName = ticker
+			}
+
 			if err := watchlistRepo.Create(r.Context(), ticker, companyName); err != nil {
 				log.Printf("failed to save ticker %s: %v", ticker, err)
 			}
 		}
 
-		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("/watchlist?bulk=added&count=%d", len(parsedTickers)), http.StatusSeeOther)
 	})
 
 	r.Post("/watchlist/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
@@ -108,6 +137,41 @@ func main() {
 		}
 
 		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+	})
+
+	r.Post("/watchlist/earnings/sync-all", func(w http.ResponseWriter, r *http.Request) {
+		if cfg.FMPAPIKey == "" && cfg.AlphaVantageAPIKey == "" {
+			http.Redirect(w, r, "/watchlist?bulk=missing_provider", http.StatusSeeOther)
+			return
+		}
+
+		items, err := watchlistRepo.List(r.Context())
+		if err != nil {
+			http.Error(w, "failed to load watchlist", http.StatusInternalServerError)
+			return
+		}
+
+		synced := 0
+		failed := 0
+
+		for _, item := range items {
+			result := syncTickerEarnings(r, cfg, clients, earningsRepo, item.Ticker)
+
+			if result == "success" || result == "success_no_reactions" || result == "calendar_success" {
+				synced++
+			} else {
+				failed++
+			}
+		}
+
+		log.Printf("bulk earnings sync completed: synced=%d failed=%d", synced, failed)
+
+		http.Redirect(
+			w,
+			r,
+			fmt.Sprintf("/watchlist?bulk=done&synced=%d&failed=%d", synced, failed),
+			http.StatusSeeOther,
+		)
 	})
 
 	r.Get("/ticker/{ticker}", func(w http.ResponseWriter, r *http.Request) {
@@ -154,104 +218,8 @@ func main() {
 			return
 		}
 
-		var events []earnings.Event
-		fromCalendar := false
-
-		if cfg.FMPAPIKey != "" {
-			fmpEvents, err := fmpClient.FetchEarnings(r.Context(), ticker)
-			if err != nil {
-				log.Printf("FMP earnings sync failed for %s: %v", ticker, err)
-			} else {
-				events = fmpEvents
-				log.Printf("FMP earnings sync returned %d events for %s", len(events), ticker)
-			}
-		}
-
-		if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
-			alphaEvents, err := alphaClient.FetchEarnings(r.Context(), ticker)
-			if err != nil {
-				log.Printf("Alpha Vantage earnings sync failed for %s: %v", ticker, err)
-			} else {
-				events = alphaEvents
-				log.Printf("Alpha Vantage earnings sync returned %d events for %s", len(events), ticker)
-			}
-		}
-
-		if len(events) == 0 && cfg.FMPAPIKey != "" {
-			fmpCalendarEvents, err := fmpCalendarClient.FetchCalendarEarnings(r.Context(), ticker)
-			if err != nil {
-				log.Printf("FMP calendar sync failed for %s: %v", ticker, err)
-			} else {
-				events = fmpCalendarEvents
-				fromCalendar = len(events) > 0
-				log.Printf("FMP calendar sync returned %d events for %s", len(events), ticker)
-			}
-		}
-
-		if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
-			alphaCalendarEvents, err := alphaCalendarClient.FetchCalendarEarnings(r.Context(), ticker)
-			if err != nil {
-				log.Printf("Alpha Vantage calendar sync failed for %s: %v", ticker, err)
-			} else {
-				events = alphaCalendarEvents
-				fromCalendar = len(events) > 0
-				log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(events), ticker)
-			}
-		}
-
-		if len(events) == 0 {
-			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
-			return
-		}
-
-		reactionsCalculated := false
-
-		if !fromCalendar && cfg.TwelveDataAPIKey != "" {
-			points, err := priceClient.FetchDailyPrices(r.Context(), ticker)
-			if err != nil {
-				log.Printf("Twelve Data price sync failed for %s: %v", ticker, err)
-			} else {
-				for i := range events {
-					reactions := marketdata.CalculateReactions(points, events[i].EventDate)
-					events[i].Reaction1DPct = reactions.OneDay
-					events[i].Reaction3DPct = reactions.ThreeDay
-					events[i].Reaction1WPct = reactions.OneWeek
-					events[i].ReactionPct = reactions.OneDay
-				}
-
-				reactionsCalculated = true
-				log.Printf("calculated price reactions for %d earnings events for %s", len(events), ticker)
-			}
-		}
-
-		if !reactionsCalculated {
-			for i := range events {
-				events[i].Reaction1DPct = "n/a"
-				events[i].Reaction3DPct = "n/a"
-				events[i].Reaction1WPct = "n/a"
-				if events[i].ReactionPct == "" {
-					events[i].ReactionPct = "n/a"
-				}
-			}
-		}
-
-		if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
-			log.Printf("saving earnings events failed for %s: %v", ticker, err)
-			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
-			return
-		}
-
-		if fromCalendar {
-			http.Redirect(w, r, "/ticker/"+ticker+"?sync=calendar_success", http.StatusSeeOther)
-			return
-		}
-
-		if reactionsCalculated {
-			http.Redirect(w, r, "/ticker/"+ticker+"?sync=success", http.StatusSeeOther)
-			return
-		}
-
-		http.Redirect(w, r, "/ticker/"+ticker+"?sync=success_no_reactions", http.StatusSeeOther)
+		result := syncTickerEarnings(r, cfg, clients, earningsRepo, ticker)
+		http.Redirect(w, r, "/ticker/"+ticker+"?sync="+result, http.StatusSeeOther)
 	})
 
 	addr := ":" + cfg.Port
@@ -260,4 +228,109 @@ func main() {
 	if err := http.ListenAndServe(addr, r); err != nil {
 		log.Fatal(err)
 	}
+}
+
+func syncTickerEarnings(
+	r *http.Request,
+	cfg config.Config,
+	clients earningsClients,
+	earningsRepo *earnings.Repository,
+	ticker string,
+) string {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	var events []earnings.Event
+	fromCalendar := false
+
+	if cfg.FMPAPIKey != "" {
+		fmpEvents, err := clients.fmp.FetchEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("FMP earnings sync failed for %s: %v", ticker, err)
+		} else {
+			events = fmpEvents
+			log.Printf("FMP earnings sync returned %d events for %s", len(events), ticker)
+		}
+	}
+
+	if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+		alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("Alpha Vantage earnings sync failed for %s: %v", ticker, err)
+		} else {
+			events = alphaEvents
+			log.Printf("Alpha Vantage earnings sync returned %d events for %s", len(events), ticker)
+		}
+	}
+
+	if len(events) == 0 && cfg.FMPAPIKey != "" {
+		fmpCalendarEvents, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("FMP calendar sync failed for %s: %v", ticker, err)
+		} else {
+			events = fmpCalendarEvents
+			fromCalendar = len(events) > 0
+			log.Printf("FMP calendar sync returned %d events for %s", len(events), ticker)
+		}
+	}
+
+	if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+		alphaCalendarEvents, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("Alpha Vantage calendar sync failed for %s: %v", ticker, err)
+		} else {
+			events = alphaCalendarEvents
+			fromCalendar = len(events) > 0
+			log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(events), ticker)
+		}
+	}
+
+	if len(events) == 0 {
+		return "error"
+	}
+
+	reactionsCalculated := false
+
+	if !fromCalendar && cfg.TwelveDataAPIKey != "" {
+		points, err := clients.prices.FetchDailyPrices(r.Context(), ticker)
+		if err != nil {
+			log.Printf("Twelve Data price sync failed for %s: %v", ticker, err)
+		} else {
+			for i := range events {
+				reactions := marketdata.CalculateReactions(points, events[i].EventDate)
+				events[i].Reaction1DPct = reactions.OneDay
+				events[i].Reaction3DPct = reactions.ThreeDay
+				events[i].Reaction1WPct = reactions.OneWeek
+				events[i].ReactionPct = reactions.OneDay
+			}
+
+			reactionsCalculated = true
+			log.Printf("calculated price reactions for %d earnings events for %s", len(events), ticker)
+		}
+	}
+
+	if !reactionsCalculated {
+		for i := range events {
+			events[i].Reaction1DPct = "n/a"
+			events[i].Reaction3DPct = "n/a"
+			events[i].Reaction1WPct = "n/a"
+			if events[i].ReactionPct == "" {
+				events[i].ReactionPct = "n/a"
+			}
+		}
+	}
+
+	if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
+		log.Printf("saving earnings events failed for %s: %v", ticker, err)
+		return "error"
+	}
+
+	if fromCalendar {
+		return "calendar_success"
+	}
+
+	if reactionsCalculated {
+		return "success"
+	}
+
+	return "success_no_reactions"
 }

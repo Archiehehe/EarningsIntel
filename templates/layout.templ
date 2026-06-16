@@ -3,7 +3,7 @@ package templates
 import "fmt"
 import "insider-earnings-tracker/internal/watchlist"
 
-templ Layout(title string, items []watchlist.Item) {
+templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,6 +15,14 @@ templ Layout(title string, items []watchlist.Item) {
 <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
+<div id="loadingOverlay" class="loading-overlay" hidden>
+<div class="loading-card">
+<div class="spinner"></div>
+<h3>Working on it...</h3>
+<p>Loading. This might take a while.</p>
+</div>
+</div>
+
 <main class="container">
 <nav class="app-nav">
 <ul>
@@ -25,6 +33,12 @@ templ Layout(title string, items []watchlist.Item) {
 <li><a class="nav-link" href="/watchlist">Watchlist</a></li>
 </ul>
 </nav>
+
+if bulkMessage != "" {
+<section class="notice">
+{ bulkMessage }
+</section>
+}
 
 if title == "Home" {
 <section class="hero">
@@ -74,7 +88,7 @@ and insider transaction activity.
 <div class="watchlist-grid">
 <div class="panel">
 <h3>Add tickers</h3>
-<form method="post" action="/watchlist">
+<form method="post" action="/watchlist" data-loading-form data-loading-text="Adding tickers and resolving names...">
 <label for="tickers">Tickers</label>
 <textarea id="tickers" name="tickers" placeholder="AAPL MSFT NVDA AMZN GOOGL META TSLA" rows="7" required></textarea>
 
@@ -82,6 +96,12 @@ and insider transaction activity.
 </form>
 
 if len(items) > 0 {
+<hr/>
+
+<form method="post" action="/watchlist/earnings/sync-all" data-loading-form data-loading-text="Syncing earnings..." onsubmit="return confirm('Sync earnings for all tracked tickers? This may take a while because APIs rate-limit heavily.');">
+<button type="submit">Sync all earnings</button>
+</form>
+
 <form method="post" action="/watchlist/clear" onsubmit="return confirm('Clear the entire watchlist?');">
 <button type="submit" class="secondary danger-button">Clear all tickers</button>
 </form>
@@ -133,6 +153,29 @@ for _, item := range items {
 </section>
 }
 </main>
+
+<script>
+document.addEventListener("submit", function(event) {
+var form = event.target;
+
+if (!form.matches("[data-loading-form]")) {
+return;
+}
+
+var overlay = document.getElementById("loadingOverlay");
+if (overlay) {
+overlay.hidden = false;
+}
+
+var button = form.querySelector("button[type='submit']");
+if (button) {
+button.disabled = true;
+button.textContent = form.getAttribute("data-loading-text") || "Working...";
+}
+});
+</script>
 </body>
 </html>
 }
+
+
