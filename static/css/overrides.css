@@ -70,3 +70,18 @@ white-space: normal;
 .past-table {
 min-width: 1400px !important;
 }
+
+.reaction-positive {
+color: #74f2a8 !important;
+font-weight: 700;
+}
+
+.reaction-negative {
+color: #ff7894 !important;
+font-weight: 700;
+}
+
+.reaction-neutral {
+color: var(--muted) !important;
+font-weight: 600;
+}

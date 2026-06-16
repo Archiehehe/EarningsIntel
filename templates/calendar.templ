@@ -30,7 +30,7 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <section class="panel">
 <div class="kicker">Portfolio Calendar</div>
 <h1>Earnings across your watchlist</h1>
-<p>Upcoming earnings and recently reported events from your synced portfolio data.</p>
+<p>Estimated upcoming earnings dates and recently reported events from your synced portfolio data.</p>
 
 <div class="stat-grid">
 <div class="stat-card">
@@ -52,7 +52,7 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <div class="panel-header compact-header">
 <div>
 <h3>Upcoming earnings</h3>
-<p>Future earnings dates found across your watchlist.</p>
+<p>Estimated future earnings dates found across your watchlist.</p>
 </div>
 </div>
 
@@ -91,7 +91,7 @@ templ upcomingEventTable(events []earnings.PortfolioEvent) {
 <table class="calendar-table upcoming-table">
 <thead>
 <tr>
-<th>Date</th>
+<th>Estimated Date</th>
 <th>Ticker</th>
 <th>Company</th>
 <th>Quarter</th>
@@ -138,9 +138,9 @@ for _, event := range events {
 <td>{ event.Quarter }</td>
 <td>{ event.EPSEstimate }</td>
 <td>{ event.EPSActual }</td>
-<td>{ event.Reaction1DPct }</td>
-<td>{ event.Reaction3DPct }</td>
-<td>{ event.Reaction1WPct }</td>
+<td class={ ReactionClass(event.Reaction1DPct) }>{ event.Reaction1DPct }</td>
+<td class={ ReactionClass(event.Reaction3DPct) }>{ event.Reaction3DPct }</td>
+<td class={ ReactionClass(event.Reaction1WPct) }>{ event.Reaction1WPct }</td>
 </tr>
 }
 </tbody>
