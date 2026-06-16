@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 
 	"insider-earnings-tracker/internal/database"
+	"insider-earnings-tracker/internal/watchlist"
 	"insider-earnings-tracker/templates"
 
 	"github.com/go-chi/chi/v5"
@@ -18,6 +20,8 @@ func main() {
 	}
 	defer db.Close()
 
+	watchlistRepo := watchlist.NewRepository(db)
+
 	r := chi.NewRouter()
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -25,11 +29,39 @@ func main() {
 	})
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		templates.Layout("Home").Render(r.Context(), w)
+		templates.Layout("Home", nil).Render(r.Context(), w)
 	})
 
 	r.Get("/watchlist", func(w http.ResponseWriter, r *http.Request) {
-		templates.Layout("Watchlist").Render(r.Context(), w)
+		items, err := watchlistRepo.List(r.Context())
+		if err != nil {
+			http.Error(w, "failed to load watchlist", http.StatusInternalServerError)
+			return
+		}
+
+		templates.Layout("Watchlist", items).Render(r.Context(), w)
+	})
+
+	r.Post("/watchlist", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid form", http.StatusBadRequest)
+			return
+		}
+
+		ticker := strings.ToUpper(strings.TrimSpace(r.FormValue("ticker")))
+		companyName := strings.TrimSpace(r.FormValue("company_name"))
+
+		if ticker == "" {
+			http.Error(w, "ticker is required", http.StatusBadRequest)
+			return
+		}
+
+		if err := watchlistRepo.Create(r.Context(), ticker, companyName); err != nil {
+			http.Error(w, "failed to save ticker", http.StatusInternalServerError)
+			return
+		}
+
+		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
 	})
 
 	addr := ":8080"

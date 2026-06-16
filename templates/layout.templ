@@ -1,6 +1,8 @@
 package templates
 
-templ Layout(title string) {
+import "insider-earnings-tracker/internal/watchlist"
+
+templ Layout(title string, items []watchlist.Item) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -33,6 +35,7 @@ if title == "Home" {
 <li>Go server is running.</li>
 <li>Chi router is working.</li>
 <li>templ is rendering HTML.</li>
+<li>SQLite database is connected.</li>
 </ul>
 </article>
 </section>
@@ -41,9 +44,9 @@ if title == "Home" {
 <h1>Watchlist</h1>
 <p>Add tickers you want to track for earnings and insider activity.</p>
 
-<form>
+<form method="post" action="/watchlist">
 <label for="ticker">Ticker</label>
-<input id="ticker" name="ticker" placeholder="AAPL" autocomplete="off"/>
+<input id="ticker" name="ticker" placeholder="AAPL" autocomplete="off" required/>
 
 <label for="company_name">Company name</label>
 <input id="company_name" name="company_name" placeholder="Apple Inc."/>
@@ -53,27 +56,28 @@ if title == "Home" {
 
 <h2>Tracked tickers</h2>
 
+if len(items) == 0 {
+<p>No tickers tracked yet.</p>
+} else {
 <table>
 <thead>
 <tr>
 <th>Ticker</th>
 <th>Company</th>
-<th>Status</th>
+<th>Created</th>
 </tr>
 </thead>
 <tbody>
+for _, item := range items {
 <tr>
-<td>AAPL</td>
-<td>Apple Inc.</td>
-<td>Example row</td>
+<td>{ item.Ticker }</td>
+<td>{ item.CompanyName }</td>
+<td>{ item.CreatedAt }</td>
 </tr>
-<tr>
-<td>MSFT</td>
-<td>Microsoft Corp.</td>
-<td>Example row</td>
-</tr>
+}
 </tbody>
 </table>
+}
 </section>
 }
 </main>
