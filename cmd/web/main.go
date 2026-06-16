@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"insider-earnings-tracker/internal/config"
 	"insider-earnings-tracker/internal/database"
 	"insider-earnings-tracker/internal/watchlist"
 	"insider-earnings-tracker/templates"
@@ -14,7 +15,9 @@ import (
 )
 
 func main() {
-	db, err := database.Open("./data/app.db")
+	cfg := config.Load()
+
+	db, err := database.Open(cfg.DatabasePath)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -75,7 +78,7 @@ func main() {
 		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
 	})
 
-	addr := ":8080"
+	addr := ":" + cfg.Port
 	log.Printf("server running on http://localhost%s", addr)
 
 	if err := http.ListenAndServe(addr, r); err != nil {
