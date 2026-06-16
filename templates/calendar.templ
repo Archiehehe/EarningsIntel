@@ -42,7 +42,7 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <div class="stat-value">{ len(pastEvents) }</div>
 </div>
 <div class="stat-card">
-<div class="stat-label">Source</div>
+<div class="stat-label">Portfolio</div>
 <div class="stat-value">Synced</div>
 </div>
 </div>
@@ -61,7 +61,7 @@ if len(upcomingEvents) == 0 {
 No upcoming earnings found yet. Refresh the earnings calendar from the watchlist page.
 </div>
 } else {
-@portfolioEventTable(upcomingEvents)
+@upcomingEventTable(upcomingEvents)
 }
 </section>
 
@@ -78,7 +78,7 @@ if len(pastEvents) == 0 {
 No recent earnings found yet. Sync individual tickers or refresh the calendar.
 </div>
 } else {
-@portfolioEventTable(pastEvents)
+@pastEventTable(pastEvents)
 }
 </section>
 </main>
@@ -86,9 +86,36 @@ No recent earnings found yet. Sync individual tickers or refresh the calendar.
 </html>
 }
 
-templ portfolioEventTable(events []earnings.PortfolioEvent) {
+templ upcomingEventTable(events []earnings.PortfolioEvent) {
 <div class="calendar-table-wrap">
-<table class="calendar-table">
+<table class="calendar-table upcoming-table">
+<thead>
+<tr>
+<th>Date</th>
+<th>Ticker</th>
+<th>Company</th>
+<th>Quarter</th>
+<th>EPS Estimate</th>
+</tr>
+</thead>
+<tbody>
+for _, event := range events {
+<tr>
+<td>{ event.EventDate }</td>
+<td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
+<td>{ event.CompanyName }</td>
+<td>{ event.Quarter }</td>
+<td>{ event.EPSEstimate }</td>
+</tr>
+}
+</tbody>
+</table>
+</div>
+}
+
+templ pastEventTable(events []earnings.PortfolioEvent) {
+<div class="calendar-table-wrap">
+<table class="calendar-table past-table">
 <thead>
 <tr>
 <th>Date</th>

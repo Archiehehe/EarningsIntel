@@ -50,3 +50,23 @@ overflow: visible !important;
 max-height: none !important;
 overflow: visible !important;
 }
+
+.upcoming-table {
+min-width: 1100px !important;
+}
+
+.upcoming-table th:nth-child(3),
+.upcoming-table td:nth-child(3) {
+min-width: 320px;
+white-space: normal;
+}
+
+.upcoming-table th:nth-child(6),
+.upcoming-table td:nth-child(6) {
+min-width: 260px;
+white-space: normal;
+}
+
+.past-table {
+min-width: 1400px !important;
+}
