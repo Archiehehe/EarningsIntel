@@ -7,15 +7,18 @@ import (
 )
 
 type Event struct {
-	ID          int64
-	Ticker      string
-	EventDate   string
-	Quarter     string
-	EPSEstimate string
-	EPSActual   string
-	ReactionPct string
-	Notes       string
-	CreatedAt   string
+	ID            int64
+	Ticker        string
+	EventDate     string
+	Quarter       string
+	EPSEstimate   string
+	EPSActual     string
+	ReactionPct   string
+	Reaction1DPct string
+	Reaction3DPct string
+	Reaction1WPct string
+	Notes         string
+	CreatedAt     string
 }
 
 type Repository struct {
@@ -30,7 +33,19 @@ func (r *Repository) ListByTicker(ctx context.Context, ticker string) ([]Event, 
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, ticker, event_date, quarter, eps_estimate, eps_actual, reaction_pct, notes, created_at
+SELECT
+id,
+ticker,
+event_date,
+COALESCE(quarter, ''),
+COALESCE(eps_estimate, ''),
+COALESCE(eps_actual, ''),
+COALESCE(reaction_pct, ''),
+COALESCE(reaction_1d_pct, 'n/a'),
+COALESCE(reaction_3d_pct, 'n/a'),
+COALESCE(reaction_1w_pct, 'n/a'),
+COALESCE(notes, ''),
+created_at
 FROM earnings_events
 WHERE ticker = ?
 ORDER BY event_date DESC
@@ -53,6 +68,9 @@ ORDER BY event_date DESC
 			&event.EPSEstimate,
 			&event.EPSActual,
 			&event.ReactionPct,
+			&event.Reaction1DPct,
+			&event.Reaction3DPct,
+			&event.Reaction1WPct,
 			&event.Notes,
 			&event.CreatedAt,
 		); err != nil {
@@ -80,9 +98,12 @@ quarter,
 eps_estimate,
 eps_actual,
 reaction_pct,
+reaction_1d_pct,
+reaction_3d_pct,
+reaction_1w_pct,
 notes
 )
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 		event.Ticker,
 		event.EventDate,
@@ -90,6 +111,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
 		event.EPSEstimate,
 		event.EPSActual,
 		event.ReactionPct,
+		event.Reaction1DPct,
+		event.Reaction3DPct,
+		event.Reaction1WPct,
 		event.Notes,
 	)
 
@@ -120,9 +144,12 @@ quarter,
 eps_estimate,
 eps_actual,
 reaction_pct,
+reaction_1d_pct,
+reaction_3d_pct,
+reaction_1w_pct,
 notes
 )
-VALUES (?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 			event.Ticker,
 			event.EventDate,
@@ -130,6 +157,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
 			event.EPSEstimate,
 			event.EPSActual,
 			event.ReactionPct,
+			event.Reaction1DPct,
+			event.Reaction3DPct,
+			event.Reaction1WPct,
 			event.Notes,
 		)
 		if err != nil {

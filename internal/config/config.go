@@ -11,6 +11,7 @@ type Config struct {
 	Port               string
 	FMPAPIKey          string
 	AlphaVantageAPIKey string
+	TwelveDataAPIKey   string
 }
 
 func Load() Config {
@@ -31,5 +32,6 @@ func Load() Config {
 		Port:               port,
 		FMPAPIKey:          os.Getenv("FMP_API_KEY"),
 		AlphaVantageAPIKey: os.Getenv("ALPHA_VANTAGE_API_KEY"),
+		TwelveDataAPIKey:   os.Getenv("TWELVE_DATA_API_KEY"),
 	}
 }

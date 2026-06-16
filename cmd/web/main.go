@@ -29,6 +29,7 @@ func main() {
 	earningsRepo := earnings.NewRepository(db)
 	fmpClient := marketdata.NewFMPEarningsClient(cfg.FMPAPIKey)
 	alphaClient := marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey)
+	priceClient := marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey)
 
 	r := chi.NewRouter()
 
@@ -108,6 +109,8 @@ func main() {
 		switch r.URL.Query().Get("sync") {
 		case "success":
 			syncMessage = "Earnings synced successfully."
+		case "success_no_reactions":
+			syncMessage = "Earnings synced. Price reactions could not be calculated because Twelve Data is missing or unavailable."
 		case "missing_provider":
 			syncMessage = "No earnings provider key found. Add FMP_API_KEY or ALPHA_VANTAGE_API_KEY to .env."
 		case "error":
@@ -157,13 +160,49 @@ func main() {
 			return
 		}
 
+		reactionsCalculated := false
+
+		if cfg.TwelveDataAPIKey != "" {
+			points, err := priceClient.FetchDailyPrices(r.Context(), ticker)
+			if err != nil {
+				log.Printf("Twelve Data price sync failed for %s: %v", ticker, err)
+			} else {
+				for i := range events {
+					reactions := marketdata.CalculateReactions(points, events[i].EventDate)
+					events[i].Reaction1DPct = reactions.OneDay
+					events[i].Reaction3DPct = reactions.ThreeDay
+					events[i].Reaction1WPct = reactions.OneWeek
+					events[i].ReactionPct = reactions.OneDay
+				}
+
+				reactionsCalculated = true
+				log.Printf("calculated price reactions for %d earnings events for %s", len(events), ticker)
+			}
+		}
+
+		if !reactionsCalculated {
+			for i := range events {
+				events[i].Reaction1DPct = "n/a"
+				events[i].Reaction3DPct = "n/a"
+				events[i].Reaction1WPct = "n/a"
+				if events[i].ReactionPct == "" {
+					events[i].ReactionPct = "n/a"
+				}
+			}
+		}
+
 		if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
 			log.Printf("saving earnings events failed for %s: %v", ticker, err)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
 			return
 		}
 
-		http.Redirect(w, r, "/ticker/"+ticker+"?sync=success", http.StatusSeeOther)
+		if reactionsCalculated {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=success", http.StatusSeeOther)
+			return
+		}
+
+		http.Redirect(w, r, "/ticker/"+ticker+"?sync=success_no_reactions", http.StatusSeeOther)
 	})
 
 	addr := ":" + cfg.Port

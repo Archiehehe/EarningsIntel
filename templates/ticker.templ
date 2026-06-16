@@ -56,7 +56,7 @@ if syncMessage != "" {
 <div class="panel-header">
 <div>
 <h3>Earnings history</h3>
-<p>Events should be fetched automatically from a market-data provider.</p>
+<p>EPS data plus post-earnings price reactions.</p>
 </div>
 <form method="post" action={ "/ticker/" + ticker + "/earnings/sync" }>
 <button type="submit">Sync earnings</button>
@@ -65,7 +65,7 @@ if syncMessage != "" {
 
 if len(events) == 0 {
 <div class="empty-state">
-No earnings events synced yet. Click Sync earnings after connecting a free provider key.
+No earnings events synced yet. Click Sync earnings after connecting provider keys.
 </div>
 } else {
 <div class="table-wrap">
@@ -76,8 +76,10 @@ No earnings events synced yet. Click Sync earnings after connecting a free provi
 <th>Quarter</th>
 <th>Estimate</th>
 <th>Actual</th>
-<th>Reaction</th>
-<th>Notes</th>
+<th>1D</th>
+<th>3D</th>
+<th>1W</th>
+<th>Source</th>
 </tr>
 </thead>
 <tbody>
@@ -87,7 +89,9 @@ for _, event := range events {
 <td>{ event.Quarter }</td>
 <td>{ event.EPSEstimate }</td>
 <td>{ event.EPSActual }</td>
-<td>{ event.ReactionPct }</td>
+<td>{ event.Reaction1DPct }</td>
+<td>{ event.Reaction3DPct }</td>
+<td>{ event.Reaction1WPct }</td>
 <td>{ event.Notes }</td>
 </tr>
 }

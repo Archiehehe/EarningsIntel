@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -49,6 +50,9 @@ quarter TEXT,
 eps_estimate TEXT,
 eps_actual TEXT,
 reaction_pct TEXT,
+reaction_1d_pct TEXT,
+reaction_3d_pct TEXT,
+reaction_1w_pct TEXT,
 notes TEXT,
 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );`,
@@ -60,5 +64,54 @@ created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		}
 	}
 
+	columns := []struct {
+		name string
+		typ  string
+	}{
+		{name: "reaction_1d_pct", typ: "TEXT"},
+		{name: "reaction_3d_pct", typ: "TEXT"},
+		{name: "reaction_1w_pct", typ: "TEXT"},
+	}
+
+	for _, column := range columns {
+		if err := ensureColumn(db, "earnings_events", column.name, column.typ); err != nil {
+			return err
+		}
+	}
+
 	return nil
+}
+
+func ensureColumn(db *sql.DB, table string, column string, columnType string) error {
+	rows, err := db.Query(fmt.Sprintf("PRAGMA table_info(%s)", table))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var (
+			cid        int
+			name       string
+			typ        string
+			notNull    int
+			defaultVal sql.NullString
+			pk         int
+		)
+
+		if err := rows.Scan(&cid, &name, &typ, &notNull, &defaultVal, &pk); err != nil {
+			return err
+		}
+
+		if name == column {
+			return nil
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	_, err = db.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, columnType))
+	return err
 }
