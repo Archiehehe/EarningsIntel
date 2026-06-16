@@ -7,9 +7,10 @@ import (
 )
 
 type Config struct {
-	DatabasePath string
-	Port         string
-	FMPAPIKey    string
+	DatabasePath       string
+	Port               string
+	FMPAPIKey          string
+	AlphaVantageAPIKey string
 }
 
 func Load() Config {
@@ -26,8 +27,9 @@ func Load() Config {
 	}
 
 	return Config{
-		DatabasePath: databasePath,
-		Port:         port,
-		FMPAPIKey:    os.Getenv("FMP_API_KEY"),
+		DatabasePath:       databasePath,
+		Port:               port,
+		FMPAPIKey:          os.Getenv("FMP_API_KEY"),
+		AlphaVantageAPIKey: os.Getenv("ALPHA_VANTAGE_API_KEY"),
 	}
 }

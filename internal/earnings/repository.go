@@ -95,3 +95,48 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
 
 	return err
 }
+
+func (r *Repository) ReplaceForTicker(ctx context.Context, ticker string, events []Event) error {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM earnings_events WHERE ticker = ?`, ticker); err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	for _, event := range events {
+		event.Ticker = ticker
+
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO earnings_events (
+ticker,
+event_date,
+quarter,
+eps_estimate,
+eps_actual,
+reaction_pct,
+notes
+)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`,
+			event.Ticker,
+			event.EventDate,
+			event.Quarter,
+			event.EPSEstimate,
+			event.EPSActual,
+			event.ReactionPct,
+			event.Notes,
+		)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+
+	return tx.Commit()
+}

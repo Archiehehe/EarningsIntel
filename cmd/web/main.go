@@ -27,6 +27,8 @@ func main() {
 
 	watchlistRepo := watchlist.NewRepository(db)
 	earningsRepo := earnings.NewRepository(db)
+	fmpClient := marketdata.NewFMPEarningsClient(cfg.FMPAPIKey)
+	alphaClient := marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey)
 
 	r := chi.NewRouter()
 
@@ -103,8 +105,13 @@ func main() {
 		}
 
 		syncMessage := ""
-		if r.URL.Query().Get("sync") == "missing_provider" {
-			syncMessage = "Earnings sync is not connected yet. Add a free provider key to enable live earnings data."
+		switch r.URL.Query().Get("sync") {
+		case "success":
+			syncMessage = "Earnings synced successfully."
+		case "missing_provider":
+			syncMessage = "No earnings provider key found. Add FMP_API_KEY or ALPHA_VANTAGE_API_KEY to .env."
+		case "error":
+			syncMessage = "Earnings sync failed across all providers. Check terminal logs."
 		}
 
 		templates.TickerPage(ticker, events, syncMessage).Render(r.Context(), w)
@@ -118,9 +125,45 @@ func main() {
 			return
 		}
 
-		log.Printf("earnings sync requested for %s, but provider integration is not connected yet", ticker)
+		if cfg.FMPAPIKey == "" && cfg.AlphaVantageAPIKey == "" {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=missing_provider", http.StatusSeeOther)
+			return
+		}
 
-		http.Redirect(w, r, "/ticker/"+ticker+"?sync=missing_provider", http.StatusSeeOther)
+		var events []earnings.Event
+
+		if cfg.FMPAPIKey != "" {
+			fmpEvents, err := fmpClient.FetchEarnings(r.Context(), ticker)
+			if err != nil {
+				log.Printf("FMP earnings sync failed for %s: %v", ticker, err)
+			} else {
+				events = fmpEvents
+				log.Printf("FMP earnings sync returned %d events for %s", len(events), ticker)
+			}
+		}
+
+		if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+			alphaEvents, err := alphaClient.FetchEarnings(r.Context(), ticker)
+			if err != nil {
+				log.Printf("Alpha Vantage earnings sync failed for %s: %v", ticker, err)
+			} else {
+				events = alphaEvents
+				log.Printf("Alpha Vantage earnings sync returned %d events for %s", len(events), ticker)
+			}
+		}
+
+		if len(events) == 0 {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+			return
+		}
+
+		if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
+			log.Printf("saving earnings events failed for %s: %v", ticker, err)
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+			return
+		}
+
+		http.Redirect(w, r, "/ticker/"+ticker+"?sync=success", http.StatusSeeOther)
 	})
 
 	addr := ":" + cfg.Port
