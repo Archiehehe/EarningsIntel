@@ -6,6 +6,7 @@ require github.com/go-chi/chi/v5 v5.3.0
 
 require (
 	github.com/a-h/templ v0.3.1020
+	github.com/joho/godotenv v1.5.1
 	modernc.org/sqlite v1.52.0
 )
 

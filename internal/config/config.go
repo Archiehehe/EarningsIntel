@@ -1,13 +1,20 @@
 package config
 
-import "os"
+import (
+	"os"
+
+	"github.com/joho/godotenv"
+)
 
 type Config struct {
 	DatabasePath string
 	Port         string
+	FMPAPIKey    string
 }
 
 func Load() Config {
+	_ = godotenv.Load()
+
 	databasePath := os.Getenv("DATABASE_PATH")
 	if databasePath == "" {
 		databasePath = "./data/app.db"
@@ -21,5 +28,6 @@ func Load() Config {
 	return Config{
 		DatabasePath: databasePath,
 		Port:         port,
+		FMPAPIKey:    os.Getenv("FMP_API_KEY"),
 	}
 }
