@@ -5,12 +5,19 @@ import (
 	"log"
 	"net/http"
 
+	"insider-earnings-tracker/internal/database"
 	"insider-earnings-tracker/templates"
 
 	"github.com/go-chi/chi/v5"
 )
 
 func main() {
+	db, err := database.Open("./data/app.db")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+
 	r := chi.NewRouter()
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
