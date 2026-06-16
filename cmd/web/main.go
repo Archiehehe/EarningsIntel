@@ -28,8 +28,11 @@ func main() {
 
 	watchlistRepo := watchlist.NewRepository(db)
 	earningsRepo := earnings.NewRepository(db)
+
 	fmpClient := marketdata.NewFMPEarningsClient(cfg.FMPAPIKey)
+	fmpCalendarClient := marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey)
 	alphaClient := marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey)
+	alphaCalendarClient := marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey)
 	priceClient := marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey)
 
 	r := chi.NewRouter()
@@ -127,10 +130,12 @@ func main() {
 			syncMessage = "Earnings synced successfully."
 		case "success_no_reactions":
 			syncMessage = "Earnings synced. Price reactions could not be calculated because Twelve Data is missing or unavailable."
+		case "calendar_success":
+			syncMessage = "Upcoming earnings calendar event synced."
 		case "missing_provider":
 			syncMessage = "No earnings provider key found. Add FMP_API_KEY or ALPHA_VANTAGE_API_KEY to .env."
 		case "error":
-			syncMessage = "Earnings sync failed across all providers. Check terminal logs."
+			syncMessage = "No earnings history or calendar events were found across providers. Check terminal logs."
 		}
 
 		templates.TickerPage(ticker, events, syncMessage).Render(r.Context(), w)
@@ -150,6 +155,7 @@ func main() {
 		}
 
 		var events []earnings.Event
+		fromCalendar := false
 
 		if cfg.FMPAPIKey != "" {
 			fmpEvents, err := fmpClient.FetchEarnings(r.Context(), ticker)
@@ -171,6 +177,28 @@ func main() {
 			}
 		}
 
+		if len(events) == 0 && cfg.FMPAPIKey != "" {
+			fmpCalendarEvents, err := fmpCalendarClient.FetchCalendarEarnings(r.Context(), ticker)
+			if err != nil {
+				log.Printf("FMP calendar sync failed for %s: %v", ticker, err)
+			} else {
+				events = fmpCalendarEvents
+				fromCalendar = len(events) > 0
+				log.Printf("FMP calendar sync returned %d events for %s", len(events), ticker)
+			}
+		}
+
+		if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+			alphaCalendarEvents, err := alphaCalendarClient.FetchCalendarEarnings(r.Context(), ticker)
+			if err != nil {
+				log.Printf("Alpha Vantage calendar sync failed for %s: %v", ticker, err)
+			} else {
+				events = alphaCalendarEvents
+				fromCalendar = len(events) > 0
+				log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(events), ticker)
+			}
+		}
+
 		if len(events) == 0 {
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
 			return
@@ -178,7 +206,7 @@ func main() {
 
 		reactionsCalculated := false
 
-		if cfg.TwelveDataAPIKey != "" {
+		if !fromCalendar && cfg.TwelveDataAPIKey != "" {
 			points, err := priceClient.FetchDailyPrices(r.Context(), ticker)
 			if err != nil {
 				log.Printf("Twelve Data price sync failed for %s: %v", ticker, err)
@@ -210,6 +238,11 @@ func main() {
 		if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
 			log.Printf("saving earnings events failed for %s: %v", ticker, err)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+			return
+		}
+
+		if fromCalendar {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=calendar_success", http.StatusSeeOther)
 			return
 		}
 
