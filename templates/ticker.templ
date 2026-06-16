@@ -1,0 +1,49 @@
+package templates
+
+templ TickerPage(ticker string) {
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>{ ticker }</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"/>
+<link rel="stylesheet" href="/static/css/app.css"/>
+<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+</head>
+<body>
+<main class="container">
+<nav class="app-nav">
+<ul>
+<li><strong class="brand">Insider + Earnings Tracker</strong></li>
+</ul>
+<ul>
+<li><a class="nav-link" href="/">Home</a></li>
+<li><a class="nav-link" href="/watchlist">Watchlist</a></li>
+</ul>
+</nav>
+
+<section class="panel">
+<div class="kicker">Ticker Detail</div>
+<h1>{ ticker }</h1>
+<p>This page will become the research hub for earnings reactions and insider activity.</p>
+
+<div class="stat-grid">
+<div class="stat-card">
+<div class="stat-label">Earnings</div>
+<div class="stat-value">Soon</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Insiders</div>
+<div class="stat-value">Soon</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Signal</div>
+<div class="stat-value">Pending</div>
+</div>
+</div>
+</section>
+</main>
+</body>
+</html>
+}

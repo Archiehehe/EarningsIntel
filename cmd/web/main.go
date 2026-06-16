@@ -8,6 +8,7 @@ import (
 
 	"insider-earnings-tracker/internal/config"
 	"insider-earnings-tracker/internal/database"
+	"insider-earnings-tracker/internal/marketdata"
 	"insider-earnings-tracker/internal/watchlist"
 	"insider-earnings-tracker/templates"
 
@@ -54,11 +55,16 @@ func main() {
 		}
 
 		ticker := strings.ToUpper(strings.TrimSpace(r.FormValue("ticker")))
-		companyName := strings.TrimSpace(r.FormValue("company_name"))
 
 		if ticker == "" {
 			http.Error(w, "ticker is required", http.StatusBadRequest)
 			return
+		}
+
+		companyName, err := marketdata.LookupCompanyName(r.Context(), ticker)
+		if err != nil {
+			log.Printf("company lookup failed for %s: %v", ticker, err)
+			companyName = ticker
 		}
 
 		if err := watchlistRepo.Create(r.Context(), ticker, companyName); err != nil {
@@ -78,6 +84,17 @@ func main() {
 		}
 
 		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+	})
+
+	r.Get("/ticker/{ticker}", func(w http.ResponseWriter, r *http.Request) {
+		ticker := strings.ToUpper(strings.TrimSpace(chi.URLParam(r, "ticker")))
+
+		if ticker == "" {
+			http.Error(w, "ticker is required", http.StatusBadRequest)
+			return
+		}
+
+		templates.TickerPage(ticker).Render(r.Context(), w)
 	})
 
 	addr := ":" + cfg.Port

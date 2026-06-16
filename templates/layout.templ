@@ -78,8 +78,6 @@ and insider transaction activity.
 <label for="ticker">Ticker</label>
 <input id="ticker" name="ticker" placeholder="AAPL" autocomplete="off" required/>
 
-<label for="company_name">Company name</label>
-<input id="company_name" name="company_name" placeholder="Apple Inc."/>
 
 <button type="submit">Add ticker</button>
 </form>
@@ -106,7 +104,7 @@ No tickers tracked yet. Add your first company from the form.
 <tbody>
 for _, item := range items {
 <tr>
-<td><span class="ticker-pill">{ item.Ticker }</span></td>
+<td><a class="ticker-pill" href={ "/ticker/" + item.Ticker }>{ item.Ticker }</a></td>
 <td>{ item.CompanyName }</td>
 <td>{ item.CreatedAt }</td>
 <td>
