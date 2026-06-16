@@ -32,14 +32,33 @@ func Open(path string) (*sql.DB, error) {
 }
 
 func migrate(db *sql.DB) error {
-	query := `
+	queries := []string{
+		`
 CREATE TABLE IF NOT EXISTS watchlist (
 id INTEGER PRIMARY KEY AUTOINCREMENT,
 ticker TEXT NOT NULL UNIQUE,
 company_name TEXT,
 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);`
+);`,
+		`
+CREATE TABLE IF NOT EXISTS earnings_events (
+id INTEGER PRIMARY KEY AUTOINCREMENT,
+ticker TEXT NOT NULL,
+event_date TEXT NOT NULL,
+quarter TEXT,
+eps_estimate TEXT,
+eps_actual TEXT,
+reaction_pct TEXT,
+notes TEXT,
+created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);`,
+	}
 
-	_, err := db.Exec(query)
-	return err
+	for _, query := range queries {
+		if _, err := db.Exec(query); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

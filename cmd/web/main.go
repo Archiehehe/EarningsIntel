@@ -8,6 +8,7 @@ import (
 
 	"insider-earnings-tracker/internal/config"
 	"insider-earnings-tracker/internal/database"
+	"insider-earnings-tracker/internal/earnings"
 	"insider-earnings-tracker/internal/marketdata"
 	"insider-earnings-tracker/internal/watchlist"
 	"insider-earnings-tracker/templates"
@@ -25,6 +26,7 @@ func main() {
 	defer db.Close()
 
 	watchlistRepo := watchlist.NewRepository(db)
+	earningsRepo := earnings.NewRepository(db)
 
 	r := chi.NewRouter()
 
@@ -94,7 +96,31 @@ func main() {
 			return
 		}
 
-		templates.TickerPage(ticker).Render(r.Context(), w)
+		events, err := earningsRepo.ListByTicker(r.Context(), ticker)
+		if err != nil {
+			http.Error(w, "failed to load earnings events", http.StatusInternalServerError)
+			return
+		}
+
+		syncMessage := ""
+		if r.URL.Query().Get("sync") == "missing_provider" {
+			syncMessage = "Earnings sync is not connected yet. Add a free provider key to enable live earnings data."
+		}
+
+		templates.TickerPage(ticker, events, syncMessage).Render(r.Context(), w)
+	})
+
+	r.Post("/ticker/{ticker}/earnings/sync", func(w http.ResponseWriter, r *http.Request) {
+		ticker := strings.ToUpper(strings.TrimSpace(chi.URLParam(r, "ticker")))
+
+		if ticker == "" {
+			http.Error(w, "ticker is required", http.StatusBadRequest)
+			return
+		}
+
+		log.Printf("earnings sync requested for %s, but provider integration is not connected yet", ticker)
+
+		http.Redirect(w, r, "/ticker/"+ticker+"?sync=missing_provider", http.StatusSeeOther)
 	})
 
 	addr := ":" + cfg.Port

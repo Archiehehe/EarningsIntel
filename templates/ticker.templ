@@ -1,6 +1,8 @@
 package templates
 
-templ TickerPage(ticker string) {
+import "insider-earnings-tracker/internal/earnings"
+
+templ TickerPage(ticker string, events []earnings.Event, syncMessage string) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -23,15 +25,21 @@ templ TickerPage(ticker string) {
 </ul>
 </nav>
 
+if syncMessage != "" {
+<section class="notice">
+{ syncMessage }
+</section>
+}
+
 <section class="panel">
 <div class="kicker">Ticker Detail</div>
 <h1>{ ticker }</h1>
-<p>This page will become the research hub for earnings reactions and insider activity.</p>
+<p>Research hub for auto-fetched earnings reactions and insider activity.</p>
 
 <div class="stat-grid">
 <div class="stat-card">
-<div class="stat-label">Earnings</div>
-<div class="stat-value">Soon</div>
+<div class="stat-label">Earnings Events</div>
+<div class="stat-value">{ len(events) }</div>
 </div>
 <div class="stat-card">
 <div class="stat-label">Insiders</div>
@@ -42,6 +50,51 @@ templ TickerPage(ticker string) {
 <div class="stat-value">Pending</div>
 </div>
 </div>
+</section>
+
+<section class="panel">
+<div class="panel-header">
+<div>
+<h3>Earnings history</h3>
+<p>Events should be fetched automatically from a market-data provider.</p>
+</div>
+<form method="post" action={ "/ticker/" + ticker + "/earnings/sync" }>
+<button type="submit">Sync earnings</button>
+</form>
+</div>
+
+if len(events) == 0 {
+<div class="empty-state">
+No earnings events synced yet. Click Sync earnings after connecting a free provider key.
+</div>
+} else {
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Date</th>
+<th>Quarter</th>
+<th>Estimate</th>
+<th>Actual</th>
+<th>Reaction</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+for _, event := range events {
+<tr>
+<td>{ event.EventDate }</td>
+<td>{ event.Quarter }</td>
+<td>{ event.EPSEstimate }</td>
+<td>{ event.EPSActual }</td>
+<td>{ event.ReactionPct }</td>
+<td>{ event.Notes }</td>
+</tr>
+}
+</tbody>
+</table>
+</div>
+}
 </section>
 </main>
 </body>

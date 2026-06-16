@@ -187,3 +187,13 @@ background: rgba(16, 22, 36, 0.48);
 grid-template-columns: 1fr;
 }
 }
+
+.notice {
+border: 1px solid rgba(125, 211, 252, 0.35);
+background: rgba(125, 211, 252, 0.08);
+color: #bae6fd;
+border-radius: 14px;
+padding: 14px 18px;
+margin-bottom: 18px;
+font-size: 0.9rem;
+}

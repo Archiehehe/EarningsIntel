@@ -1,0 +1,97 @@
+package earnings
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+)
+
+type Event struct {
+	ID          int64
+	Ticker      string
+	EventDate   string
+	Quarter     string
+	EPSEstimate string
+	EPSActual   string
+	ReactionPct string
+	Notes       string
+	CreatedAt   string
+}
+
+type Repository struct {
+	db *sql.DB
+}
+
+func NewRepository(db *sql.DB) *Repository {
+	return &Repository{db: db}
+}
+
+func (r *Repository) ListByTicker(ctx context.Context, ticker string) ([]Event, error) {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	rows, err := r.db.QueryContext(ctx, `
+SELECT id, ticker, event_date, quarter, eps_estimate, eps_actual, reaction_pct, notes, created_at
+FROM earnings_events
+WHERE ticker = ?
+ORDER BY event_date DESC
+`, ticker)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var events []Event
+
+	for rows.Next() {
+		var event Event
+
+		if err := rows.Scan(
+			&event.ID,
+			&event.Ticker,
+			&event.EventDate,
+			&event.Quarter,
+			&event.EPSEstimate,
+			&event.EPSActual,
+			&event.ReactionPct,
+			&event.Notes,
+			&event.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return events, nil
+}
+
+func (r *Repository) Create(ctx context.Context, event Event) error {
+	event.Ticker = strings.ToUpper(strings.TrimSpace(event.Ticker))
+
+	_, err := r.db.ExecContext(ctx, `
+INSERT INTO earnings_events (
+ticker,
+event_date,
+quarter,
+eps_estimate,
+eps_actual,
+reaction_pct,
+notes
+)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`,
+		event.Ticker,
+		event.EventDate,
+		event.Quarter,
+		event.EPSEstimate,
+		event.EPSActual,
+		event.ReactionPct,
+		event.Notes,
+	)
+
+	return err
+}
