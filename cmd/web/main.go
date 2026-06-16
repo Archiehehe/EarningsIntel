@@ -64,6 +64,17 @@ func main() {
 		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
 	})
 
+	r.Post("/watchlist/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+
+		if err := watchlistRepo.Delete(r.Context(), id); err != nil {
+			http.Error(w, "failed to delete ticker", http.StatusInternalServerError)
+			return
+		}
+
+		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+	})
+
 	addr := ":8080"
 	log.Printf("server running on http://localhost%s", addr)
 

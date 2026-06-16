@@ -1,5 +1,6 @@
 package templates
 
+import "fmt"
 import "insider-earnings-tracker/internal/watchlist"
 
 templ Layout(title string, items []watchlist.Item) {
@@ -65,6 +66,7 @@ if len(items) == 0 {
 <th>Ticker</th>
 <th>Company</th>
 <th>Created</th>
+<th>Action</th>
 </tr>
 </thead>
 <tbody>
@@ -73,6 +75,11 @@ for _, item := range items {
 <td>{ item.Ticker }</td>
 <td>{ item.CompanyName }</td>
 <td>{ item.CreatedAt }</td>
+<td>
+<form method="post" action={ "/watchlist/" + fmt.Sprint(item.ID) + "/delete" }>
+<button type="submit" class="secondary">Delete</button>
+</form>
+</td>
 </tr>
 }
 </tbody>

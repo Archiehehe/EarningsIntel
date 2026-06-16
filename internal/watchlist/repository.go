@@ -58,3 +58,12 @@ VALUES (?, ?)
 
 	return err
 }
+
+func (r *Repository) Delete(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, `
+DELETE FROM watchlist
+WHERE id = ?
+`, id)
+
+	return err
+}
