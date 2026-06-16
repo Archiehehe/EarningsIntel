@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 
+	"insider-earnings-tracker/templates"
+
 	"github.com/go-chi/chi/v5"
 )
 
@@ -16,7 +18,11 @@ func main() {
 	})
 
 	r.Get("/", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, "Insider + Earnings Reaction Tracker")
+		templates.Layout("Home").Render(r.Context(), w)
+	})
+
+	r.Get("/watchlist", func(w http.ResponseWriter, r *http.Request) {
+		templates.Layout("Watchlist").Render(r.Context(), w)
 	})
 
 	addr := ":8080"
