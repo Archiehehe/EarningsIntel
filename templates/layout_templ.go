@@ -42,20 +42,22 @@ func Layout(title string) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><main class=\"container\"><nav><ul><li><strong>Insider + Earnings Tracker</strong></li></ul><ul><li><a href=\"/\">Home</a></li><li><a href=\"/watchlist\">Watchlist</a></li></ul></nav><h1>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><main class=\"container\"><nav><ul><li><strong>Insider + Earnings Tracker</strong></li></ul><ul><li><a href=\"/\">Home</a></li><li><a href=\"/watchlist\">Watchlist</a></li></ul></nav>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		var templ_7745c5c3_Var3 string
-		templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(title)
-		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 25, Col: 11}
+		if title == "Home" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "<section><h1>Home</h1><p>Track tickers, earnings reactions, and insider activity.</p><article><h3>Current build status</h3><ul><li>Go server is running.</li><li>Chi router is working.</li><li>templ is rendering HTML.</li></ul></article></section>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+		} else if title == "Watchlist" {
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<section><h1>Watchlist</h1><p>Add tickers you want to track for earnings and insider activity.</p><form><label for=\"ticker\">Ticker</label> <input id=\"ticker\" name=\"ticker\" placeholder=\"AAPL\" autocomplete=\"off\"> <label for=\"company_name\">Company name</label> <input id=\"company_name\" name=\"company_name\" placeholder=\"Apple Inc.\"> <button type=\"submit\">Add ticker</button></form><h2>Tracked tickers</h2><table><thead><tr><th>Ticker</th><th>Company</th><th>Status</th></tr></thead> <tbody><tr><td>AAPL</td><td>Apple Inc.</td><td>Example row</td></tr><tr><td>MSFT</td><td>Microsoft Corp.</td><td>Example row</td></tr></tbody></table></section>")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
 		}
-		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
-		if templ_7745c5c3_Err != nil {
-			return templ_7745c5c3_Err
-		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</h1><p>Track tickers, earnings reactions, and insider activity.</p></main></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "</main></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
