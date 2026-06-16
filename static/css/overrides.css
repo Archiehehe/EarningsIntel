@@ -1,0 +1,52 @@
+html,
+body {
+overflow-x: auto !important;
+}
+
+.calendar-container {
+width: 1500px;
+max-width: none;
+margin: 0 auto;
+padding: 2rem 1rem 5rem;
+}
+
+.calendar-container .panel,
+.calendar-container .app-nav,
+.calendar-container .notice {
+width: 100%;
+}
+
+.calendar-table-wrap {
+width: 100%;
+overflow: visible;
+border: 1px solid var(--border);
+border-radius: 18px;
+background: rgba(8, 11, 18, 0.45);
+}
+
+.calendar-table {
+width: 100%;
+min-width: 1400px;
+table-layout: auto;
+}
+
+.calendar-table th,
+.calendar-table td {
+white-space: nowrap;
+}
+
+.calendar-table th:nth-child(3),
+.calendar-table td:nth-child(3) {
+min-width: 320px;
+white-space: normal;
+}
+
+.watchlist-table-scroll {
+max-height: none !important;
+overflow: visible !important;
+}
+
+.calendar-table-scroll {
+max-height: none !important;
+overflow: visible !important;
+}

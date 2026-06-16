@@ -292,3 +292,84 @@ to {
 transform: rotate(360deg);
 }
 }
+
+body {
+overflow-x: auto;
+}
+
+.calendar-container {
+width: 1500px;
+max-width: none;
+}
+
+.calendar-table-scroll {
+max-height: none !important;
+overflow: visible !important;
+border-radius: 18px;
+}
+
+.calendar-table {
+width: 100%;
+min-width: 1320px;
+}
+
+.calendar-table td,
+.calendar-table th {
+white-space: nowrap;
+}
+
+.calendar-table td:nth-child(3),
+.calendar-table th:nth-child(3) {
+min-width: 280px;
+white-space: normal;
+}
+
+.watchlist-table-scroll {
+max-height: none !important;
+overflow: visible !important;
+}
+
+/* Calendar page layout: use page scroll, not inner table scroll */
+.calendar-container {
+width: 1500px !important;
+max-width: none !important;
+margin-inline: auto;
+}
+
+.calendar-container .panel {
+width: 100%;
+}
+
+.calendar-container .table-wrap,
+.calendar-container .calendar-table-scroll {
+max-height: none !important;
+overflow: visible !important;
+}
+
+.calendar-table {
+width: 100% !important;
+min-width: 1400px !important;
+table-layout: auto;
+}
+
+.calendar-table th,
+.calendar-table td {
+white-space: nowrap;
+}
+
+.calendar-table th:nth-child(3),
+.calendar-table td:nth-child(3) {
+min-width: 320px;
+white-space: normal;
+}
+
+html,
+body {
+overflow-x: auto !important;
+}
+
+/* Watchlist: also use page scroll instead of tiny internal table scroll */
+.watchlist-table-scroll {
+max-height: none !important;
+overflow: visible !important;
+}

@@ -12,6 +12,7 @@ templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <title>{ title }</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"/>
 <link rel="stylesheet" href="/static/css/app.css"/>
+<link rel="stylesheet" href="/static/css/overrides.css"/>
 <script src="https://unpkg.com/htmx.org@2.0.4"></script>
 </head>
 <body>
@@ -31,6 +32,7 @@ templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <ul>
 <li><a class="nav-link" href="/">Home</a></li>
 <li><a class="nav-link" href="/watchlist">Watchlist</a></li>
+<li><a class="nav-link" href="/calendar">Calendar</a></li>
 </ul>
 </nav>
 
@@ -91,15 +93,14 @@ and insider transaction activity.
 <form method="post" action="/watchlist" data-loading-form data-loading-text="Adding tickers and resolving names...">
 <label for="tickers">Tickers</label>
 <textarea id="tickers" name="tickers" placeholder="AAPL MSFT NVDA AMZN GOOGL META TSLA" rows="7" required></textarea>
-
 <button type="submit">Add tickers</button>
 </form>
 
 if len(items) > 0 {
 <hr/>
 
-<form method="post" action="/watchlist/earnings/sync-all" data-loading-form data-loading-text="Syncing earnings..." onsubmit="return confirm('Sync earnings for all tracked tickers? This may take a while because APIs rate-limit heavily.');">
-<button type="submit">Sync all earnings</button>
+<form method="post" action="/watchlist/earnings/sync-all" data-loading-form data-loading-text="Refreshing calendar..." onsubmit="return confirm('Refresh earnings calendar for all tracked tickers?');">
+<button type="submit">Refresh earnings calendar</button>
 </form>
 
 <form method="post" action="/watchlist/clear" onsubmit="return confirm('Clear the entire watchlist?');">
@@ -127,7 +128,6 @@ No tickers tracked yet. Add your first company from the form.
 <tr>
 <th>Ticker</th>
 <th>Company</th>
-<th>Created</th>
 <th>Action</th>
 </tr>
 </thead>
@@ -136,7 +136,6 @@ for _, item := range items {
 <tr>
 <td><a class="ticker-pill" href={ "/ticker/" + item.Ticker }>{ item.Ticker }</a></td>
 <td>{ item.CompanyName }</td>
-<td>{ item.CreatedAt }</td>
 <td>
 <form method="post" action={ "/watchlist/" + fmt.Sprint(item.ID) + "/delete" }>
 <button type="submit" class="secondary">Delete</button>
@@ -177,5 +176,3 @@ button.textContent = form.getAttribute("data-loading-text") || "Working...";
 </body>
 </html>
 }
-
-

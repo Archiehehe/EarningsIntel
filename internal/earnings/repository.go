@@ -21,6 +21,19 @@ type Event struct {
 	CreatedAt     string
 }
 
+type PortfolioEvent struct {
+	Ticker        string
+	CompanyName   string
+	EventDate     string
+	Quarter       string
+	EPSEstimate   string
+	EPSActual     string
+	Reaction1DPct string
+	Reaction3DPct string
+	Reaction1WPct string
+	Notes         string
+}
+
 type Repository struct {
 	db *sql.DB
 }
@@ -73,6 +86,79 @@ ORDER BY event_date DESC
 			&event.Reaction1WPct,
 			&event.Notes,
 			&event.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	return events, nil
+}
+
+func (r *Repository) ListPortfolioEventsAsc(ctx context.Context, startDate string, endDate string) ([]PortfolioEvent, error) {
+	return r.listPortfolioEvents(ctx, startDate, endDate, "ASC")
+}
+
+func (r *Repository) ListPortfolioEventsDesc(ctx context.Context, startDate string, endDate string) ([]PortfolioEvent, error) {
+	return r.listPortfolioEvents(ctx, startDate, endDate, "DESC")
+}
+
+func (r *Repository) ListPortfolioEvents(ctx context.Context, startDate string, endDate string) ([]PortfolioEvent, error) {
+	return r.ListPortfolioEventsAsc(ctx, startDate, endDate)
+}
+
+func (r *Repository) listPortfolioEvents(ctx context.Context, startDate string, endDate string, direction string) ([]PortfolioEvent, error) {
+	orderDirection := "ASC"
+	if strings.ToUpper(strings.TrimSpace(direction)) == "DESC" {
+		orderDirection = "DESC"
+	}
+
+	query := `
+SELECT
+e.ticker,
+COALESCE(w.company_name, e.ticker),
+e.event_date,
+COALESCE(e.quarter, ''),
+COALESCE(e.eps_estimate, ''),
+COALESCE(e.eps_actual, ''),
+COALESCE(e.reaction_1d_pct, 'n/a'),
+COALESCE(e.reaction_3d_pct, 'n/a'),
+COALESCE(e.reaction_1w_pct, 'n/a'),
+COALESCE(e.notes, '')
+FROM earnings_events e
+LEFT JOIN watchlist w ON w.ticker = e.ticker
+WHERE e.event_date >= ?
+  AND e.event_date <= ?
+ORDER BY e.event_date ` + orderDirection + `, e.ticker ASC
+`
+
+	rows, err := r.db.QueryContext(ctx, query, startDate, endDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var events []PortfolioEvent
+
+	for rows.Next() {
+		var event PortfolioEvent
+
+		if err := rows.Scan(
+			&event.Ticker,
+			&event.CompanyName,
+			&event.EventDate,
+			&event.Quarter,
+			&event.EPSEstimate,
+			&event.EPSActual,
+			&event.Reaction1DPct,
+			&event.Reaction3DPct,
+			&event.Reaction1WPct,
+			&event.Notes,
 		); err != nil {
 			return nil, err
 		}

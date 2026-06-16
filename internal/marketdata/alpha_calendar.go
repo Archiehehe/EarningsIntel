@@ -1,139 +1,149 @@
 package marketdata
 
 import (
-	"context"
-	"encoding/csv"
-	"fmt"
-	"io"
-	"net/http"
-	"net/url"
-	"strings"
-	"time"
+"context"
+"encoding/csv"
+"fmt"
+"io"
+"net/http"
+"net/url"
+"strings"
 
-	"insider-earnings-tracker/internal/earnings"
+"insider-earnings-tracker/internal/earnings"
 )
 
 type AlphaVantageCalendarClient struct {
-	apiKey string
-	client *http.Client
+apiKey string
+client *http.Client
 }
 
 func NewAlphaVantageCalendarClient(apiKey string) *AlphaVantageCalendarClient {
-	return &AlphaVantageCalendarClient{
-		apiKey: strings.TrimSpace(apiKey),
-		client: &http.Client{
-			Timeout: 12 * time.Second,
-		},
-	}
+return &AlphaVantageCalendarClient{
+apiKey: strings.TrimSpace(apiKey),
+client: &http.Client{},
+}
 }
 
 func (c *AlphaVantageCalendarClient) FetchCalendarEarnings(ctx context.Context, ticker string) ([]earnings.Event, error) {
-	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+return c.fetchCalendar(ctx, strings.ToUpper(strings.TrimSpace(ticker)), "12month")
+}
 
-	if ticker == "" {
-		return nil, fmt.Errorf("ticker is required")
-	}
+func (c *AlphaVantageCalendarClient) FetchUpcomingCalendar(ctx context.Context, horizon string) ([]earnings.Event, error) {
+horizon = strings.TrimSpace(horizon)
+if horizon == "" {
+horizon = "6month"
+}
 
-	if c.apiKey == "" {
-		return nil, fmt.Errorf("ALPHA_VANTAGE_API_KEY is missing")
-	}
+return c.fetchCalendar(ctx, "", horizon)
+}
 
-	endpoint := "https://www.alphavantage.co/query?function=EARNINGS_CALENDAR&symbol=" +
-		url.QueryEscape(ticker) +
-		"&horizon=12month&apikey=" +
-		url.QueryEscape(c.apiKey)
+func (c *AlphaVantageCalendarClient) fetchCalendar(ctx context.Context, ticker string, horizon string) ([]earnings.Event, error) {
+if c.apiKey == "" {
+return nil, fmt.Errorf("ALPHA_VANTAGE_API_KEY is missing")
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return nil, err
-	}
+values := url.Values{}
+values.Set("function", "EARNINGS_CALENDAR")
+values.Set("horizon", horizon)
+values.Set("apikey", c.apiKey)
 
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
+if ticker != "" {
+values.Set("symbol", ticker)
+}
 
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("Alpha Vantage earnings calendar request failed with status %d", resp.StatusCode)
-	}
+endpoint := "https://www.alphavantage.co/query?" + values.Encode()
 
-	reader := csv.NewReader(resp.Body)
-	reader.FieldsPerRecord = -1
+req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+if err != nil {
+return nil, err
+}
 
-	header, err := reader.Read()
-	if err != nil {
-		return nil, err
-	}
+resp, err := c.client.Do(req)
+if err != nil {
+return nil, err
+}
+defer resp.Body.Close()
 
-	index := map[string]int{}
-	for i, column := range header {
-		index[strings.ToLower(strings.TrimSpace(column))] = i
-	}
+if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+return nil, fmt.Errorf("Alpha Vantage earnings calendar request failed with status %d", resp.StatusCode)
+}
 
-	var events []earnings.Event
+reader := csv.NewReader(resp.Body)
+reader.FieldsPerRecord = -1
 
-	for {
-		record, err := reader.Read()
-		if err == io.EOF {
-			break
-		}
+header, err := reader.Read()
+if err != nil {
+return nil, err
+}
 
-		if err != nil {
-			return nil, err
-		}
+index := map[string]int{}
+for i, column := range header {
+index[strings.ToLower(strings.TrimSpace(column))] = i
+}
 
-		symbol := strings.ToUpper(csvValue(record, index, "symbol"))
-		if symbol != ticker {
-			continue
-		}
+var events []earnings.Event
 
-		eventDate := csvValue(record, index, "reportdate")
-		if eventDate == "" {
-			eventDate = csvValue(record, index, "reportdate")
-		}
+for {
+record, err := reader.Read()
+if err == io.EOF {
+break
+}
 
-		if eventDate == "" {
-			continue
-		}
+if err != nil {
+return nil, err
+}
 
-		quarter := csvValue(record, index, "fiscaldateending")
-		if quarter == "" {
-			quarter = "upcoming"
-		}
+symbol := strings.ToUpper(csvValue(record, index, "symbol"))
+if symbol == "" {
+continue
+}
 
-		estimate := csvValue(record, index, "estimate")
-		if estimate == "" {
-			estimate = "n/a"
-		}
+if ticker != "" && symbol != ticker {
+continue
+}
 
-		events = append(events, earnings.Event{
-			Ticker:        ticker,
-			EventDate:     eventDate,
-			Quarter:       quarter,
-			EPSEstimate:   estimate,
-			EPSActual:     "pending",
-			ReactionPct:   "n/a",
-			Reaction1DPct: "n/a",
-			Reaction3DPct: "n/a",
-			Reaction1WPct: "n/a",
-			Notes:         "Upcoming: Alpha Vantage calendar",
-		})
-	}
+eventDate := csvValue(record, index, "reportdate")
+if eventDate == "" {
+continue
+}
 
-	return events, nil
+quarter := csvValue(record, index, "fiscaldateending")
+if quarter == "" {
+quarter = "upcoming"
+}
+
+estimate := csvValue(record, index, "estimate")
+if estimate == "" {
+estimate = "n/a"
+}
+
+events = append(events, earnings.Event{
+Ticker:        symbol,
+EventDate:     eventDate,
+Quarter:       quarter,
+EPSEstimate:   estimate,
+EPSActual:     "pending",
+ReactionPct:   "n/a",
+Reaction1DPct: "n/a",
+Reaction3DPct: "n/a",
+Reaction1WPct: "n/a",
+Notes:         "Upcoming: Alpha Vantage calendar",
+})
+}
+
+return events, nil
 }
 
 func csvValue(record []string, index map[string]int, key string) string {
-	i, ok := index[strings.ToLower(key)]
-	if !ok || i < 0 || i >= len(record) {
-		return ""
-	}
+i, ok := index[strings.ToLower(key)]
+if !ok || i < 0 || i >= len(record) {
+return ""
+}
 
-	value := strings.TrimSpace(record[i])
-	if value == "None" || value == "null" {
-		return ""
-	}
+value := strings.TrimSpace(record[i])
+if value == "None" || value == "null" {
+return ""
+}
 
-	return value
+return value
 }
