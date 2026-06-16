@@ -3,6 +3,7 @@ package watchlist
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 type Item struct {
@@ -24,7 +25,7 @@ func (r *Repository) List(ctx context.Context) ([]Item, error) {
 	rows, err := r.db.QueryContext(ctx, `
 SELECT id, ticker, company_name, created_at
 FROM watchlist
-ORDER BY created_at DESC
+ORDER BY ticker ASC
 `)
 	if err != nil {
 		return nil, err
@@ -51,9 +52,18 @@ ORDER BY created_at DESC
 }
 
 func (r *Repository) Create(ctx context.Context, ticker string, companyName string) error {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	companyName = strings.TrimSpace(companyName)
+
+	if companyName == "" {
+		companyName = ticker
+	}
+
 	_, err := r.db.ExecContext(ctx, `
 INSERT INTO watchlist (ticker, company_name)
 VALUES (?, ?)
+ON CONFLICT(ticker) DO UPDATE SET
+company_name = excluded.company_name
 `, ticker, companyName)
 
 	return err
@@ -65,5 +75,10 @@ DELETE FROM watchlist
 WHERE id = ?
 `, id)
 
+	return err
+}
+
+func (r *Repository) DeleteAll(ctx context.Context) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM watchlist`)
 	return err
 }

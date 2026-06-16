@@ -68,30 +68,40 @@ and insider transaction activity.
 <div class="panel">
 <div class="kicker">Watchlist</div>
 <h1>Tracked tickers</h1>
-<p>Add companies you want to monitor for earnings moves and insider activity.</p>
+<p>Paste one ticker, many tickers, or a whole portfolio list separated by spaces, commas, or new lines.</p>
 </div>
 
 <div class="watchlist-grid">
 <div class="panel">
-<h3>Add ticker</h3>
+<h3>Add tickers</h3>
 <form method="post" action="/watchlist">
-<label for="ticker">Ticker</label>
-<input id="ticker" name="ticker" placeholder="AAPL" autocomplete="off" required/>
+<label for="tickers">Tickers</label>
+<textarea id="tickers" name="tickers" placeholder="AAPL MSFT NVDA AMZN GOOGL META TSLA" rows="7" required></textarea>
 
-
-<button type="submit">Add ticker</button>
+<button type="submit">Add tickers</button>
 </form>
+
+if len(items) > 0 {
+<form method="post" action="/watchlist/clear" onsubmit="return confirm('Clear the entire watchlist?');">
+<button type="submit" class="secondary danger-button">Clear all tickers</button>
+</form>
+}
 </div>
 
 <div class="panel">
+<div class="panel-header compact-header">
+<div>
 <h3>Companies</h3>
+<p>{ fmt.Sprint(len(items)) } tickers tracked</p>
+</div>
+</div>
 
 if len(items) == 0 {
 <div class="empty-state">
 No tickers tracked yet. Add your first company from the form.
 </div>
 } else {
-<div class="table-wrap">
+<div class="table-wrap watchlist-table-scroll">
 <table>
 <thead>
 <tr>

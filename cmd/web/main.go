@@ -10,6 +10,7 @@ import (
 	"insider-earnings-tracker/internal/database"
 	"insider-earnings-tracker/internal/earnings"
 	"insider-earnings-tracker/internal/marketdata"
+	"insider-earnings-tracker/internal/tickers"
 	"insider-earnings-tracker/internal/watchlist"
 	"insider-earnings-tracker/templates"
 
@@ -59,22 +60,28 @@ func main() {
 			return
 		}
 
-		ticker := strings.ToUpper(strings.TrimSpace(r.FormValue("ticker")))
+		input := r.FormValue("tickers")
+		if input == "" {
+			input = r.FormValue("ticker")
+		}
 
-		if ticker == "" {
-			http.Error(w, "ticker is required", http.StatusBadRequest)
+		parsedTickers := tickers.ParseMany(input)
+
+		if len(parsedTickers) == 0 {
+			http.Error(w, "at least one ticker is required", http.StatusBadRequest)
 			return
 		}
 
-		companyName, err := marketdata.LookupCompanyName(r.Context(), ticker)
-		if err != nil {
-			log.Printf("company lookup failed for %s: %v", ticker, err)
-			companyName = ticker
-		}
+		for _, ticker := range parsedTickers {
+			companyName, err := marketdata.LookupCompanyName(r.Context(), ticker)
+			if err != nil {
+				log.Printf("company lookup failed for %s: %v", ticker, err)
+				companyName = ticker
+			}
 
-		if err := watchlistRepo.Create(r.Context(), ticker, companyName); err != nil {
-			http.Error(w, "failed to save ticker", http.StatusInternalServerError)
-			return
+			if err := watchlistRepo.Create(r.Context(), ticker, companyName); err != nil {
+				log.Printf("failed to save ticker %s: %v", ticker, err)
+			}
 		}
 
 		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
@@ -85,6 +92,15 @@ func main() {
 
 		if err := watchlistRepo.Delete(r.Context(), id); err != nil {
 			http.Error(w, "failed to delete ticker", http.StatusInternalServerError)
+			return
+		}
+
+		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+	})
+
+	r.Post("/watchlist/clear", func(w http.ResponseWriter, r *http.Request) {
+		if err := watchlistRepo.DeleteAll(r.Context()); err != nil {
+			http.Error(w, "failed to clear watchlist", http.StatusInternalServerError)
 			return
 		}
 

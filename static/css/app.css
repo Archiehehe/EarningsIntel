@@ -197,3 +197,48 @@ padding: 14px 18px;
 margin-bottom: 18px;
 font-size: 0.9rem;
 }
+
+textarea {
+background: rgba(8, 11, 18, 0.72) !important;
+border-color: var(--border) !important;
+color: var(--text) !important;
+min-height: 150px;
+resize: vertical;
+}
+
+textarea::placeholder {
+color: #627089;
+}
+
+.watchlist-table-scroll {
+max-height: 620px;
+overflow-y: auto;
+border-radius: 18px;
+}
+
+.watchlist-table-scroll thead th {
+position: sticky;
+top: 0;
+z-index: 2;
+background: rgba(8, 11, 18, 0.98);
+}
+
+.compact-header {
+margin-bottom: 0.75rem;
+}
+
+.compact-header h3 {
+margin-bottom: 0.2rem;
+}
+
+.compact-header p {
+margin: 0;
+color: var(--muted);
+}
+
+.danger-button {
+width: 100%;
+margin-top: 0.75rem;
+border-color: rgba(255, 91, 122, 0.45) !important;
+color: #ff7894 !important;
+}
