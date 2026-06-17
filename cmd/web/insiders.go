@@ -64,3 +64,14 @@ func syncTickerInsiders(
 
 	return len(transactions), nil
 }
+func loadRecentInsiders(r *http.Request, db *sql.DB, ticker string, limit int) []insiders.Transaction {
+	insiderRepo := insiders.NewRepository(db)
+
+	transactions, err := insiderRepo.ListRecentByTicker(r.Context(), ticker, limit)
+	if err != nil {
+		log.Printf("failed to load insider transactions for %s: %v", ticker, err)
+		return nil
+	}
+
+	return transactions
+}

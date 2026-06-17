@@ -1,8 +1,11 @@
 package templates
 
-import "insider-earnings-tracker/internal/earnings"
+import (
+    "insider-earnings-tracker/internal/earnings"
+    "insider-earnings-tracker/internal/insiders"
+)
 
-templ TickerPage(ticker string, events []earnings.Event, syncMessage string) {
+templ TickerPage(ticker string, events []earnings.Event, insiderTransactions []insiders.Transaction, syncMessage string) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -76,7 +79,11 @@ if syncMessage != "" {
 <div class="metric-mini-grid">
 <div class="metric-mini-card">
 <span>Insiders</span>
-<strong>Soon</strong>
+if len(insiderTransactions) > 0 {
+<strong>Synced</strong>
+} else {
+<strong>Pending</strong>
+}
 </div>
 <div class="metric-mini-card">
 <span>Signal</span>
@@ -321,3 +328,4 @@ if !isUpcoming {
 </table>
 </div>
 }
+

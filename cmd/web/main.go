@@ -212,7 +212,9 @@ func main() {
 			syncMessage = "No earnings history or calendar events were found across providers."
 		}
 
-		templates.TickerPage(ticker, events, syncMessage).Render(r.Context(), w)
+		insiderTransactions := loadRecentInsiders(r, db, ticker, 10)
+
+		templates.TickerPage(ticker, events, insiderTransactions, syncMessage).Render(r.Context(), w)
 	})
 
 	r.Post("/ticker/{ticker}/earnings/sync", func(w http.ResponseWriter, r *http.Request) {
