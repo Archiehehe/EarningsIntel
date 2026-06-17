@@ -80,14 +80,14 @@ if syncMessage != "" {
 <div class="metric-mini-card">
 <span>Insiders</span>
 if len(insiderTransactions) > 0 {
-<strong>Synced</strong>
+<strong>{ InsiderSummaryLabel(insiderTransactions) }</strong>
 } else {
-<strong>Pending</strong>
+<strong>No recent filings</strong>
 }
 </div>
 <div class="metric-mini-card">
-<span>Signal</span>
-<strong>Pending</strong>
+<span>Consensus PT</span>
+<strong>n/a</strong>
 </div>
 if LatestEPSLabel(events) != "" {
 <div class="metric-mini-card">
@@ -328,4 +328,5 @@ if !isUpcoming {
 </table>
 </div>
 }
+
 

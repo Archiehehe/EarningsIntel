@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"insider-earnings-tracker/internal/earnings"
+	"insider-earnings-tracker/internal/insiders"
 )
 
 func ReactionClass(value string) string {
@@ -242,4 +243,28 @@ func parseEventDate(value string) time.Time {
 	}
 
 	return parsed
+}
+func InsiderSummaryLabel(transactions []insiders.Transaction) string {
+	if len(transactions) == 0 {
+		return "No recent filings"
+	}
+
+	buys := 0
+	sells := 0
+
+	for _, transaction := range transactions {
+		label := strings.ToLower(strings.TrimSpace(transaction.TransactionLabel))
+		code := strings.ToLower(strings.TrimSpace(transaction.TransactionCode))
+
+		if strings.Contains(label, "purchase") || strings.Contains(code, "buy") {
+			buys++
+			continue
+		}
+
+		if strings.Contains(label, "sale") || strings.Contains(code, "sell") {
+			sells++
+		}
+	}
+
+	return fmt.Sprintf("%d buys / %d sells", buys, sells)
 }
