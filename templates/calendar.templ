@@ -115,9 +115,9 @@ for _, event := range events {
 <tr>
 <td>{ event.EventDate }</td>
 <td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
-<td>{ event.CompanyName }</td>
+<td class="company-cell" title={ event.CompanyName }>{ event.CompanyName }</td>
 <td>{ FiscalQuarterLabel(event.Ticker, event.Quarter) }</td>
-<td>{ DisplayValue(event.EPSEstimate) }</td>
+<td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 </tr>
 }
 </tbody>
@@ -146,13 +146,13 @@ for _, event := range events {
 <tr>
 <td>{ event.EventDate }</td>
 <td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
-<td>{ event.CompanyName }</td>
+<td class="company-cell" title={ event.CompanyName }>{ event.CompanyName }</td>
 <td>{ FiscalQuarterLabel(event.Ticker, event.Quarter) }</td>
-<td>{ DisplayValue(event.EPSEstimate) }</td>
-<td>{ DisplayValue(event.EPSActual) }</td>
-<td class={ ReactionClass(event.Reaction1DPct) }>{ DisplayValue(event.Reaction1DPct) }</td>
-<td class={ ReactionClass(event.Reaction3DPct) }>{ DisplayValue(event.Reaction3DPct) }</td>
-<td class={ ReactionClass(event.Reaction1WPct) }>{ DisplayValue(event.Reaction1WPct) }</td>
+<td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
+<td class="numeric-cell">{ DisplayEPSValue(event.EPSActual, event.Notes, "actual") }</td>
+<td class={ "numeric-cell " + ReactionClass(event.Reaction1DPct) }>{ DisplayValue(event.Reaction1DPct) }</td>
+<td class={ "numeric-cell " + ReactionClass(event.Reaction3DPct) }>{ DisplayValue(event.Reaction3DPct) }</td>
+<td class={ "numeric-cell " + ReactionClass(event.Reaction1WPct) }>{ DisplayValue(event.Reaction1WPct) }</td>
 </tr>
 }
 </tbody>

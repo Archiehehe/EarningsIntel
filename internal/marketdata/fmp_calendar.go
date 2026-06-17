@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -83,13 +84,17 @@ func (c *FMPEarningsCalendarClient) FetchCalendarEarnings(ctx context.Context, t
 		epsEstimate := firstMapString(row, "epsEstimated", "eps_estimated", "estimatedEPS", "epsEstimate")
 		epsActual := firstMapString(row, "eps", "epsActual", "eps_actual")
 		period := firstMapString(row, "period", "fiscalDateEnding", "fiscal_date_ending")
+		estimateReported := epsEstimate != ""
+		actualReported := epsActual != ""
 
 		if epsEstimate == "" {
+			log.Printf("EPS estimate treated as missing provider=fmp_calendar ticker=%s date=%s", ticker, eventDate)
 			epsEstimate = "n/a"
 		}
 
 		if epsActual == "" {
-			epsActual = "pending"
+			log.Printf("EPS actual treated as missing provider=fmp_calendar ticker=%s date=%s", ticker, eventDate)
+			epsActual = "n/a"
 		}
 
 		if period == "" {
@@ -106,7 +111,7 @@ func (c *FMPEarningsCalendarClient) FetchCalendarEarnings(ctx context.Context, t
 			Reaction1DPct: "n/a",
 			Reaction3DPct: "n/a",
 			Reaction1WPct: "n/a",
-			Notes:         "Upcoming: FMP earnings calendar",
+			Notes:         epsStateNotes("Upcoming: FMP earnings calendar", estimateReported, actualReported),
 		})
 	}
 

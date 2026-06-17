@@ -217,6 +217,10 @@ font-family: var(--font-mono) !important;
 
 .ticker-pill {
 letter-spacing: -0.02em;
+max-width: 92px;
+overflow: hidden;
+text-overflow: ellipsis;
+white-space: nowrap;
 }
 
 .calendar-table td,
@@ -421,7 +425,12 @@ line-height: 1.25;
 display: inline-block;
 margin-top: 0.35rem;
 color: var(--muted);
-font-size: 0.78rem;
+font-size: 0.68rem;
+line-height: 1.1;
+max-width: 100%;
+overflow: hidden;
+text-overflow: ellipsis;
+white-space: nowrap;
 text-decoration: none;
 }
 
@@ -492,6 +501,25 @@ margin: 0;
 
 .ticker-sync-actions {
 display: none !important;
+}
+
+.company-cell {
+max-width: 340px;
+overflow: hidden;
+text-overflow: ellipsis;
+white-space: nowrap !important;
+}
+
+.numeric-cell {
+text-align: right;
+font-variant-numeric: tabular-nums;
+}
+
+.calendar-table th:nth-child(3),
+.calendar-table td:nth-child(3),
+.upcoming-table th:nth-child(3),
+.upcoming-table td:nth-child(3) {
+white-space: nowrap !important;
 }
 
 .methodology-note {

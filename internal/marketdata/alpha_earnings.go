@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -105,14 +106,17 @@ func (c *AlphaVantageEarningsClient) FetchEarnings(ctx context.Context, ticker s
 			date = strings.TrimSpace(row.FiscalDateEnding)
 		}
 
+		estimate, estimateValid := cleanAlphaEPSValue(row.EstimatedEPS, "estimate", ticker, date)
+		actual, actualValid := cleanAlphaEPSValue(row.ReportedEPS, "actual", ticker, date)
+
 		event := earnings.Event{
 			Ticker:      ticker,
 			EventDate:   date,
 			Quarter:     row.FiscalDateEnding,
-			EPSEstimate: cleanAlphaValue(row.EstimatedEPS),
-			EPSActual:   cleanAlphaValue(row.ReportedEPS),
+			EPSEstimate: estimate,
+			EPSActual:   actual,
 			ReactionPct: "pending",
-			Notes:       "Source: Alpha Vantage EARNINGS API",
+			Notes:       epsStateNotes("Source: Alpha Vantage EARNINGS API", estimateValid, actualValid),
 		}
 
 		events = append(events, event)
@@ -121,12 +125,13 @@ func (c *AlphaVantageEarningsClient) FetchEarnings(ctx context.Context, ticker s
 	return events, nil
 }
 
-func cleanAlphaValue(value string) string {
+func cleanAlphaEPSValue(value string, field string, ticker string, eventDate string) (string, bool) {
 	value = strings.TrimSpace(value)
 
 	if value == "" || strings.EqualFold(value, "none") {
-		return "n/a"
+		log.Printf("EPS %s treated as missing provider=alpha_earnings ticker=%s date=%s", field, ticker, eventDate)
+		return "n/a", false
 	}
 
-	return value
+	return value, true
 }

@@ -238,8 +238,9 @@ func main() {
 		}
 
 		insiderTransactions := loadRecentInsiders(r, db, ticker, 10)
+		insiderCardLabel := resolveInsiderCardLabel(r.Context(), ticker, resolution, insiderTransactions)
 		analystTarget, hasAnalystTarget := loadAnalystTarget(r, db, ticker)
-		templates.TickerPage(ticker, events, insiderTransactions, analystTarget, hasAnalystTarget, resolution.Profile, syncMessage).Render(r.Context(), w)
+		templates.TickerPage(ticker, events, insiderCardLabel, analystTarget, hasAnalystTarget, resolution.Profile, syncMessage).Render(r.Context(), w)
 	})
 
 	r.Post("/ticker/{ticker}/earnings/sync", func(w http.ResponseWriter, r *http.Request) {
@@ -793,7 +794,9 @@ func appendUniqueEvents(existing []earnings.Event, incoming []earnings.Event) []
 
 		if existingIndex, ok := seen[key]; ok {
 			if shouldReplaceEvent(existing[existingIndex], event) {
-				existing[existingIndex] = event
+				existing[existingIndex] = mergeEventFields(event, existing[existingIndex])
+			} else {
+				existing[existingIndex] = mergeEventFields(existing[existingIndex], event)
 			}
 
 			continue
@@ -825,6 +828,59 @@ func shouldReplaceEvent(current earnings.Event, candidate earnings.Event) bool {
 	candidateIsReal := candidateActual != "" && candidateActual != "pending" && candidateActual != "n/a"
 
 	return currentIsWeak && candidateIsReal
+}
+
+func mergeEventFields(primary earnings.Event, secondary earnings.Event) earnings.Event {
+	merged := primary
+
+	if strings.TrimSpace(merged.Quarter) == "" && strings.TrimSpace(secondary.Quarter) != "" {
+		merged.Quarter = secondary.Quarter
+	}
+
+	if !hasReportedEPSValue(merged.EPSEstimate) && hasReportedEPSValue(secondary.EPSEstimate) {
+		merged.EPSEstimate = secondary.EPSEstimate
+	}
+
+	if !hasReportedEPSValue(merged.EPSActual) && hasReportedEPSValue(secondary.EPSActual) {
+		merged.EPSActual = secondary.EPSActual
+	}
+
+	merged.ReactionPct = preferReactionValue(merged.ReactionPct, secondary.ReactionPct)
+	merged.Reaction1DPct = preferReactionValue(merged.Reaction1DPct, secondary.Reaction1DPct)
+	merged.Reaction3DPct = preferReactionValue(merged.Reaction3DPct, secondary.Reaction3DPct)
+	merged.Reaction1WPct = preferReactionValue(merged.Reaction1WPct, secondary.Reaction1WPct)
+
+	if strings.TrimSpace(merged.Notes) == "" && strings.TrimSpace(secondary.Notes) != "" {
+		merged.Notes = secondary.Notes
+	}
+
+	return merged
+}
+
+func hasReportedEPSValue(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" && !strings.EqualFold(value, "n/a") && !strings.EqualFold(value, "pending")
+}
+
+func preferReactionValue(current string, candidate string) string {
+	if hasReactionValue(current) {
+		return current
+	}
+
+	if hasReactionValue(candidate) {
+		return candidate
+	}
+
+	return current
+}
+
+func hasReactionValue(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" &&
+		!strings.EqualFold(value, "n/a") &&
+		!strings.EqualFold(value, "pending") &&
+		!strings.EqualFold(value, "null") &&
+		!strings.EqualFold(value, "none")
 }
 
 func candidateSet(candidates []string) map[string]bool {

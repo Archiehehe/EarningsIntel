@@ -57,7 +57,7 @@ func SECCompanyFilingsURL(ticker string) string {
 func FiscalQuarterLabel(ticker string, value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" || strings.EqualFold(value, "n/a") {
-		return ""
+		return "n/a"
 	}
 
 	fields := strings.Fields(value)
@@ -106,8 +106,21 @@ func fiscalYearEndMonth(ticker string) time.Month {
 
 func DisplayValue(value string) string {
 	value = strings.TrimSpace(value)
-	if value == "" || strings.EqualFold(value, "n/a") {
-		return ""
+	if isMissingValue(value) {
+		return "n/a"
+	}
+
+	return value
+}
+
+func DisplayEPSValue(value string, notes string, field string) string {
+	value = strings.TrimSpace(value)
+	if isMissingValue(value) {
+		return "n/a"
+	}
+
+	if isZeroValue(value) && !epsFieldReported(notes, field) {
+		return "n/a"
 	}
 
 	return value
@@ -161,7 +174,7 @@ func latestReportedEventWithEPS(events []earnings.Event) (earnings.Event, bool) 
 	reported := ReportedEvents(events)
 
 	for _, event := range reported {
-		if DisplayValue(event.EPSEstimate) == "" || DisplayValue(event.EPSActual) == "" {
+		if !validEstimateForSurprise(event) || !validActualForSurprise(event) {
 			continue
 		}
 
@@ -176,6 +189,55 @@ func parseFloatField(value string) (float64, error) {
 	value = strings.ReplaceAll(value, ",", "")
 
 	return strconv.ParseFloat(value, 64)
+}
+
+func isMissingValue(value string) bool {
+	value = strings.TrimSpace(value)
+	return value == "" ||
+		strings.EqualFold(value, "n/a") ||
+		strings.EqualFold(value, "pending") ||
+		strings.EqualFold(value, "null") ||
+		strings.EqualFold(value, "none")
+}
+
+func validEstimateForSurprise(event earnings.Event) bool {
+	if isMissingValue(event.EPSEstimate) {
+		return false
+	}
+
+	estimate, err := parseFloatField(event.EPSEstimate)
+	if err != nil || estimate == 0 {
+		return false
+	}
+
+	if isZeroValue(event.EPSEstimate) && !epsFieldReported(event.Notes, "estimate") {
+		return false
+	}
+
+	return true
+}
+
+func validActualForSurprise(event earnings.Event) bool {
+	if isMissingValue(event.EPSActual) {
+		return false
+	}
+
+	if isZeroValue(event.EPSActual) && !epsFieldReported(event.Notes, "actual") {
+		return false
+	}
+
+	return true
+}
+
+func isZeroValue(value string) bool {
+	parsed, err := parseFloatField(value)
+	return err == nil && parsed == 0
+}
+
+func epsFieldReported(notes string, field string) bool {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	field = strings.ToLower(strings.TrimSpace(field))
+	return strings.Contains(notes, "eps "+field+" reported")
 }
 
 func UpcomingEvents(events []earnings.Event) []earnings.Event {
@@ -225,12 +287,7 @@ func IsEstimatedEvent(event earnings.Event) bool {
 	}
 
 	today := time.Now().Truncate(24 * time.Hour)
-	if parsed.After(today) {
-		return true
-	}
-
-	actual := strings.ToLower(strings.TrimSpace(event.EPSActual))
-	return actual == "" || actual == "n/a" || actual == "pending"
+	return parsed.After(today)
 }
 
 func shouldHideBadFallbackEvent(event earnings.Event) bool {
@@ -247,10 +304,6 @@ func parseEventDate(value string) time.Time {
 	return parsed
 }
 func InsiderSummaryLabel(transactions []insiders.Transaction) string {
-	if len(transactions) == 0 {
-		return "No recent filings"
-	}
-
 	buys := 0
 	sells := 0
 
@@ -272,15 +325,7 @@ func InsiderSummaryLabel(transactions []insiders.Transaction) string {
 }
 
 func InsiderCardLabel(transactions []insiders.Transaction, profile tickeridentity.Profile) string {
-	if len(transactions) > 0 {
-		return InsiderSummaryLabel(transactions)
-	}
-
-	if profile.IsADR || profile.IsForeignIssuer {
-		return "Limited foreign issuer coverage"
-	}
-
-	return "No recent filings"
+	return InsiderSummaryLabel(transactions)
 }
 
 func NasdaqInsiderActivityURL(ticker string) string {

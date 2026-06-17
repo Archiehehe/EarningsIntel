@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,12 +20,12 @@ type FMPEarningsClient struct {
 }
 
 type fmpEarningsRow struct {
-	Symbol       string  `json:"symbol"`
-	Date         string  `json:"date"`
-	Period       string  `json:"period"`
-	EPS          float64 `json:"eps"`
-	EPSEstimated float64 `json:"epsEstimated"`
-	Time         string  `json:"time"`
+	Symbol       string           `json:"symbol"`
+	Date         string           `json:"date"`
+	Period       string           `json:"period"`
+	EPS          fmpOptionalFloat `json:"eps"`
+	EPSEstimated fmpOptionalFloat `json:"epsEstimated"`
+	Time         string           `json:"time"`
 }
 
 func NewFMPEarningsClient(apiKey string) *FMPEarningsClient {
@@ -83,14 +85,74 @@ func (c *FMPEarningsClient) FetchEarnings(ctx context.Context, ticker string) ([
 			Ticker:      ticker,
 			EventDate:   row.Date,
 			Quarter:     row.Period,
-			EPSEstimate: fmt.Sprintf("%.2f", row.EPSEstimated),
-			EPSActual:   fmt.Sprintf("%.2f", row.EPS),
+			EPSEstimate: formatFMPEPS(row.EPSEstimated, "estimate", ticker, row.Date),
+			EPSActual:   formatFMPEPS(row.EPS, "actual", ticker, row.Date),
 			ReactionPct: "pending",
-			Notes:       "Source: FMP earnings API",
+			Notes:       epsStateNotes("Source: FMP earnings API", row.EPSEstimated.Valid, row.EPS.Valid),
 		}
 
 		events = append(events, event)
 	}
 
 	return events, nil
+}
+
+type fmpOptionalFloat struct {
+	Value float64
+	Valid bool
+}
+
+func (value *fmpOptionalFloat) UnmarshalJSON(data []byte) error {
+	raw := strings.TrimSpace(string(data))
+	if raw == "" || strings.EqualFold(raw, "null") {
+		value.Valid = false
+		value.Value = 0
+		return nil
+	}
+
+	if strings.HasPrefix(raw, `"`) && strings.HasSuffix(raw, `"`) {
+		var text string
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+		text = strings.TrimSpace(text)
+		if text == "" || strings.EqualFold(text, "null") || strings.EqualFold(text, "n/a") || strings.EqualFold(text, "none") {
+			value.Valid = false
+			value.Value = 0
+			return nil
+		}
+		raw = strings.ReplaceAll(text, ",", "")
+	}
+
+	parsed, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return err
+	}
+
+	value.Valid = true
+	value.Value = parsed
+	return nil
+}
+
+func formatFMPEPS(value fmpOptionalFloat, field string, ticker string, eventDate string) string {
+	if !value.Valid {
+		log.Printf("EPS %s treated as missing provider=fmp_earnings ticker=%s date=%s", field, ticker, eventDate)
+		return "n/a"
+	}
+
+	return fmt.Sprintf("%.2f", value.Value)
+}
+
+func epsStateNotes(base string, estimateReported bool, actualReported bool) string {
+	estimateState := "EPS estimate missing"
+	if estimateReported {
+		estimateState = "EPS estimate reported"
+	}
+
+	actualState := "EPS actual missing"
+	if actualReported {
+		actualState = "EPS actual reported"
+	}
+
+	return strings.TrimSpace(base) + " | " + estimateState + " | " + actualState
 }

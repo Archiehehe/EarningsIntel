@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -91,19 +92,24 @@ func (c *FinnhubCalendarClient) FetchCalendar(ctx context.Context, from string, 
 
 		estimate := formatNullableFloat(row.EPSEstimate)
 		actual := formatNullableFloat(row.EPSActual)
+		estimateReported := row.EPSEstimate != nil
+		actualReported := row.EPSActual != nil
 
 		if estimate == "" {
+			log.Printf("EPS estimate treated as missing provider=finnhub_calendar ticker=%s date=%s", ticker, eventDate)
 			estimate = "n/a"
 		}
 
 		if actual == "" {
-			actual = "pending"
+			log.Printf("EPS actual treated as missing provider=finnhub_calendar ticker=%s date=%s", ticker, eventDate)
+			actual = "n/a"
 		}
 
 		note := "Finnhub earnings calendar"
 		if strings.TrimSpace(row.Hour) != "" {
 			note = note + " - " + strings.TrimSpace(row.Hour)
 		}
+		note = epsStateNotes(note, estimateReported, actualReported)
 
 		events = append(events, earnings.Event{
 			Ticker:        ticker,

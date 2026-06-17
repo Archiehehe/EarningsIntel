@@ -120,8 +120,8 @@ func syncTickerInsiders(
 			return 0, err
 		}
 
-		if len(transactions) == 0 && (resolution.Profile.IsADR || resolution.Profile.IsForeignIssuer) {
-			log.Printf("foreign issuer limited insider coverage ticker=%s candidate=%s", ticker, candidate)
+		if len(transactions) == 0 {
+			log.Printf("insider sync saved zero rows ticker=%s provider_symbol=%s", ticker, candidate)
 		}
 
 		log.Printf("SecuritiesDB insider sync saved ticker=%s provider_symbol=%s transactions=%d", ticker, candidate, len(transactions))
@@ -165,4 +165,72 @@ func loadRecentInsiders(r *http.Request, db *sql.DB, ticker string, limit int) [
 	}
 
 	return transactions
+}
+
+func resolveInsiderCardLabel(
+	ctx context.Context,
+	ticker string,
+	resolution tickeridentity.Resolution,
+	transactions []insiders.Transaction,
+) string {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	var nasdaqSummary marketdata.InsiderActivitySummary
+	var nasdaqErr error
+	nasdaqAvailable := false
+
+	nasdaqCandidates := append([]string{ticker}, candidateSymbols(resolution, "nasdaq", ticker)...)
+	seenNasdaqCandidates := map[string]struct{}{}
+
+	for _, candidate := range nasdaqCandidates {
+		candidate = strings.ToUpper(strings.TrimSpace(candidate))
+		if candidate == "" {
+			continue
+		}
+		if _, seen := seenNasdaqCandidates[candidate]; seen {
+			continue
+		}
+		seenNasdaqCandidates[candidate] = struct{}{}
+		summary, err := marketdata.FetchNasdaqInsiderSummary(ctx, candidate)
+		if err != nil {
+			nasdaqErr = err
+			log.Printf("provider attempt failed provider=nasdaq_insider_summary ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+
+		nasdaqSummary = summary
+		nasdaqAvailable = summary.Available
+		log.Printf(
+			"insider card summary ticker=%s source=nasdaq provider_symbol=%s buys=%d sells=%d",
+			ticker,
+			candidate,
+			summary.Buys,
+			summary.Sells,
+		)
+		break
+	}
+
+	if nasdaqAvailable {
+		return fmt.Sprintf("%d buys / %d sells", nasdaqSummary.Buys, nasdaqSummary.Sells)
+	}
+
+	dbBuys, dbSells := insiders.CountBuySell(transactions)
+	if len(transactions) > 0 {
+		log.Printf(
+			"insider card summary ticker=%s source=securitiesdb buys=%d sells=%d transactions=%d",
+			ticker,
+			dbBuys,
+			dbSells,
+			len(transactions),
+		)
+		return fmt.Sprintf("%d buys / %d sells", dbBuys, dbSells)
+	}
+
+	if nasdaqErr != nil {
+		log.Printf("insider card summary ticker=%s source=none reason=nasdaq_unavailable", ticker)
+	} else {
+		log.Printf("insider card summary ticker=%s source=none reason=no_data", ticker)
+	}
+
+	return "0 buys / 0 sells"
 }

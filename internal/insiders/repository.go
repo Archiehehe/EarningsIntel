@@ -168,3 +168,21 @@ LIMIT ?
 
 	return transactions, nil
 }
+
+func CountBuySell(transactions []Transaction) (buys int, sells int) {
+	for _, transaction := range transactions {
+		label := strings.ToLower(strings.TrimSpace(transaction.TransactionLabel))
+		code := strings.ToLower(strings.TrimSpace(transaction.TransactionCode))
+
+		if strings.Contains(label, "purchase") || strings.Contains(label, "buy") || code == "p" || code == "buy" {
+			buys++
+			continue
+		}
+
+		if strings.Contains(label, "sale") || strings.Contains(label, "sell") || code == "s" || code == "sell" {
+			sells++
+		}
+	}
+
+	return buys, sells
+}
