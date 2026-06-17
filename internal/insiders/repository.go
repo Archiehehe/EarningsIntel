@@ -25,7 +25,13 @@ type Repository struct {
 }
 
 func NewRepository(db *sql.DB) *Repository {
-	return &Repository{db: db}
+	repo := &Repository{db: db}
+
+	if err := repo.EnsureSchema(context.Background()); err != nil {
+		panic(err)
+	}
+
+	return repo
 }
 
 func (r *Repository) EnsureSchema(ctx context.Context) error {
