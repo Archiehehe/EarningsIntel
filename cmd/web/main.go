@@ -300,6 +300,7 @@ func main() {
 
 		http.Redirect(w, r, "/ticker/"+ticker+"?sync=reactions_success", http.StatusSeeOther)
 	})
+	registerInsiderRoutes(r, db)
 	addr := ":" + cfg.Port
 	log.Printf("server running on http://localhost%s", addr)
 

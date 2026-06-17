@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -13,34 +12,12 @@ import (
 )
 
 type SecuritiesDBInsiderClient struct {
-	client *http.Client
-}
-
-type securitiesDBInsiderResponse struct {
-	InsiderTransactions securitiesDBInsiderTransactions `json:"insider_transactions"`
-}
-
-type securitiesDBInsiderTransactions struct {
-	NetBuySellRatio float64                    `json:"net_buy_sell_ratio"`
-	Recent          []securitiesDBInsiderTrade `json:"recent"`
-}
-
-type securitiesDBInsiderTrade struct {
-	Date   string  `json:"date"`
-	Name   string  `json:"name"`
-	Type   string  `json:"type"`
-	Shares int64   `json:"shares"`
-	Value  float64 `json:"value"`
-	Price  float64 `json:"price"`
-	Filing string  `json:"filing_date"`
-	Code   string  `json:"transaction_code"`
+	httpClient *http.Client
 }
 
 func NewSecuritiesDBInsiderClient() *SecuritiesDBInsiderClient {
 	return &SecuritiesDBInsiderClient{
-		client: &http.Client{
-			Timeout: 15 * time.Second,
-		},
+		httpClient: &http.Client{Timeout: 20 * time.Second},
 	}
 }
 
@@ -50,79 +27,86 @@ func (c *SecuritiesDBInsiderClient) FetchTransactions(ctx context.Context, ticke
 		return nil, fmt.Errorf("ticker is required")
 	}
 
-	endpoint := "https://securitiesdb.com/api/v1/stocks/" + ticker + "/insider-activity"
+	url := fmt.Sprintf("https://securitiesdb.com/api/v1/stocks/%s/insider-activity", ticker)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	resp, err := c.client.Do(req)
+	resp, err := c.httpClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("SecuritiesDB insider activity request failed with status %d", resp.StatusCode)
+		return nil, fmt.Errorf("securitiesdb insider request failed: status %d", resp.StatusCode)
 	}
 
-	var data securitiesDBInsiderResponse
-	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
+	var payload securitiesDBInsiderResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, err
 	}
 
-	transactions := make([]insiders.Transaction, 0, len(data.InsiderTransactions.Recent))
+	recent := payload.Data.InsiderTransactions.Recent
+	transactions := make([]insiders.Transaction, 0, len(recent))
 
-	for _, row := range data.InsiderTransactions.Recent {
-		name := strings.TrimSpace(row.Name)
-		transactionDate := strings.TrimSpace(row.Date)
+	for _, item := range recent {
+		transactionType := strings.TrimSpace(item.Type)
+		label := normalizeInsiderLabel(transactionType)
 
-		if name == "" || transactionDate == "" {
-			continue
+		price := 0.0
+		if item.Shares > 0 && item.Value > 0 {
+			price = item.Value / float64(item.Shares)
 		}
 
 		transactions = append(transactions, insiders.Transaction{
 			Ticker:           ticker,
-			FilingDate:       strings.TrimSpace(row.Filing),
-			TransactionDate:  transactionDate,
-			Name:             name,
-			TransactionCode:  strings.ToUpper(strings.TrimSpace(row.Code)),
-			TransactionLabel: normalizeInsiderLabel(row.Type, row.Shares),
-			Shares:           row.Shares,
-			Price:            row.Price,
-			Value:            math.Abs(row.Value),
+			FilingDate:       strings.TrimSpace(item.Date),
+			TransactionDate:  strings.TrimSpace(item.Date),
+			Name:             strings.TrimSpace(item.Insider),
+			TransactionCode:  transactionType,
+			TransactionLabel: label,
+			Shares:           item.Shares,
+			Price:            price,
+			Value:            item.Value,
 		})
-	}
-
-	if len(transactions) > 20 {
-		transactions = transactions[:20]
 	}
 
 	return transactions, nil
 }
 
-func normalizeInsiderLabel(raw string, shares int64) string {
-	value := strings.ToLower(strings.TrimSpace(raw))
+type securitiesDBInsiderResponse struct {
+	Data struct {
+		InsiderTransactions struct {
+			Recent []securitiesDBInsiderTransaction `json:"recent"`
+		} `json:"insider_transactions"`
+	} `json:"data"`
+}
 
-	switch {
-	case strings.Contains(value, "buy"), strings.Contains(value, "purchase"):
-		return "Buy"
-	case strings.Contains(value, "sell"), strings.Contains(value, "sale"):
+type securitiesDBInsiderTransaction struct {
+	Date    string  `json:"date"`
+	Insider string  `json:"insider"`
+	Type    string  `json:"type"`
+	Value   float64 `json:"value"`
+	Shares  int64   `json:"shares"`
+}
+
+func normalizeInsiderLabel(transactionType string) string {
+	switch strings.ToLower(strings.TrimSpace(transactionType)) {
+	case "buy", "purchase", "acquisition":
+		return "Purchase"
+	case "sell", "sale", "disposition":
 		return "Sale"
-	case strings.Contains(value, "award"):
+	case "award", "grant":
 		return "Award"
-	case strings.Contains(value, "option"):
+	case "option exercise", "exercise":
 		return "Option exercise"
+	default:
+		if strings.TrimSpace(transactionType) == "" {
+			return "Other"
+		}
+		return strings.TrimSpace(transactionType)
 	}
-
-	if shares > 0 {
-		return "Buy"
-	}
-
-	if shares < 0 {
-		return "Sale"
-	}
-
-	return "Transaction"
 }
