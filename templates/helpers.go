@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"insider-earnings-tracker/internal/analyst"
 	"insider-earnings-tracker/internal/earnings"
 	"insider-earnings-tracker/internal/insiders"
 )
@@ -267,4 +268,24 @@ func InsiderSummaryLabel(transactions []insiders.Transaction) string {
 	}
 
 	return fmt.Sprintf("%d buys / %d sells", buys, sells)
+}
+
+func FormatPriceTarget(value float64) string {
+	if value <= 0 {
+		return "n/a"
+	}
+
+	return fmt.Sprintf("$%.2f", value)
+}
+
+func AnalystTargetSubtext(target analyst.PriceTarget) string {
+	if target.UpsidePercent > 0 {
+		return fmt.Sprintf("+%.1f%% upside", target.UpsidePercent)
+	}
+
+	if target.UpsidePercent < 0 {
+		return fmt.Sprintf("%.1f%% downside", target.UpsidePercent)
+	}
+
+	return "upside n/a"
 }

@@ -19,12 +19,17 @@ import (
 )
 
 type earningsClients struct {
-	fmp             *marketdata.FMPEarningsClient
-	fmpCalendar     *marketdata.FMPEarningsCalendarClient
-	alpha           *marketdata.AlphaVantageEarningsClient
-	alphaCalendar   *marketdata.AlphaVantageCalendarClient
-	finnhubCalendar *marketdata.FinnhubCalendarClient
-	prices          *marketdata.TwelveDataPriceClient
+	fmp                   *marketdata.FMPEarningsClient
+	fmpCalendar           *marketdata.FMPEarningsCalendarClient
+	sentiSensePriceTarget *marketdata.SentiSensePriceTargetClient
+	fmpPriceTarget        *marketdata.FMPPriceTargetClient
+	finnhubPriceTarget    *marketdata.FinnhubPriceTargetClient
+	alphaPriceTarget      *marketdata.AlphaVantagePriceTargetClient
+	alpha                 *marketdata.AlphaVantageEarningsClient
+	alphaCalendar         *marketdata.AlphaVantageCalendarClient
+	finnhubCalendar       *marketdata.FinnhubCalendarClient
+	prices                *marketdata.TwelveDataPriceClient
+	securitiesDBInsiders  *marketdata.SecuritiesDBInsiderClient
 }
 
 func main() {
@@ -40,12 +45,17 @@ func main() {
 	earningsRepo := earnings.NewRepository(db)
 
 	clients := earningsClients{
-		fmp:             marketdata.NewFMPEarningsClient(cfg.FMPAPIKey),
-		fmpCalendar:     marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey),
-		alpha:           marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey),
-		alphaCalendar:   marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey),
-		finnhubCalendar: marketdata.NewFinnhubCalendarClient(cfg.FinnhubAPIKey),
-		prices:          marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey),
+		fmp:                   marketdata.NewFMPEarningsClient(cfg.FMPAPIKey),
+		fmpCalendar:           marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey),
+		sentiSensePriceTarget: marketdata.NewSentiSensePriceTargetClient(cfg.SentiSenseAPIKey),
+		fmpPriceTarget:        marketdata.NewFMPPriceTargetClient(cfg.FMPAPIKey),
+		finnhubPriceTarget:    marketdata.NewFinnhubPriceTargetClient(cfg.FinnhubAPIKey),
+		alphaPriceTarget:      marketdata.NewAlphaVantagePriceTargetClient(cfg.AlphaVantageAPIKey),
+		alpha:                 marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey),
+		alphaCalendar:         marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey),
+		finnhubCalendar:       marketdata.NewFinnhubCalendarClient(cfg.FinnhubAPIKey),
+		prices:                marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey),
+		securitiesDBInsiders:  marketdata.NewSecuritiesDBInsiderClient(),
 	}
 
 	r := chi.NewRouter()
@@ -212,9 +222,17 @@ func main() {
 			syncMessage = "No earnings history or calendar events were found across providers."
 		}
 
-		insiderTransactions := loadRecentInsiders(r, db, ticker, 10)
+		if _, err := ensureTickerInsiders(r.Context(), db, clients, ticker); err != nil {
+			log.Printf("ticker page insider ensure failed for %s: %v", ticker, err)
+		}
 
-		templates.TickerPage(ticker, events, insiderTransactions, syncMessage).Render(r.Context(), w)
+		if _, err := ensureTickerAnalystTarget(r.Context(), db, clients, ticker); err != nil {
+			log.Printf("ticker page analyst target ensure failed for %s: %v", ticker, err)
+		}
+
+		insiderTransactions := loadRecentInsiders(r, db, ticker, 10)
+		analystTarget, hasAnalystTarget := loadAnalystTarget(r, db, ticker)
+		templates.TickerPage(ticker, events, insiderTransactions, analystTarget, hasAnalystTarget, syncMessage).Render(r.Context(), w)
 	})
 
 	r.Post("/ticker/{ticker}/earnings/sync", func(w http.ResponseWriter, r *http.Request) {
@@ -302,7 +320,9 @@ func main() {
 
 		http.Redirect(w, r, "/ticker/"+ticker+"?sync=reactions_success", http.StatusSeeOther)
 	})
-	registerInsiderRoutes(r, db)
+	registerInsiderRoutes(r, db, clients)
+	registerAnalystRoutes(r, db, clients)
+
 	addr := ":" + cfg.Port
 	log.Printf("server running on http://localhost%s", addr)
 

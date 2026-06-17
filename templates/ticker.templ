@@ -1,11 +1,12 @@
 package templates
 
 import (
+    "insider-earnings-tracker/internal/analyst"
     "insider-earnings-tracker/internal/earnings"
     "insider-earnings-tracker/internal/insiders"
 )
 
-templ TickerPage(ticker string, events []earnings.Event, insiderTransactions []insiders.Transaction, syncMessage string) {
+templ TickerPage(ticker string, events []earnings.Event, insiderTransactions []insiders.Transaction, analystTarget analyst.PriceTarget, hasAnalystTarget bool, syncMessage string) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -87,7 +88,12 @@ if len(insiderTransactions) > 0 {
 </div>
 <div class="metric-mini-card">
 <span>Consensus PT</span>
+if hasAnalystTarget {
+<strong>{ FormatPriceTarget(analystTarget.Consensus) }</strong>
+<small>{ AnalystTargetSubtext(analystTarget) }</small>
+} else {
 <strong>n/a</strong>
+}
 </div>
 if LatestEPSLabel(events) != "" {
 <div class="metric-mini-card">
@@ -328,5 +334,6 @@ if !isUpcoming {
 </table>
 </div>
 }
+
 
 

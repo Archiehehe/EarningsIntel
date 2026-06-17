@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
 	"insider-earnings-tracker/internal/insiders"
 	"insider-earnings-tracker/internal/marketdata"
@@ -13,10 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-func registerInsiderRoutes(router chi.Router, db *sql.DB) {
-	insiderRepo := insiders.NewRepository(db)
-	securitiesDBInsiders := marketdata.NewSecuritiesDBInsiderClient()
-
+func registerInsiderRoutes(router chi.Router, db *sql.DB, clients earningsClients) {
 	router.Post("/ticker/{ticker}/insiders/sync", func(w http.ResponseWriter, r *http.Request) {
 		ticker := strings.ToUpper(strings.TrimSpace(chi.URLParam(r, "ticker")))
 		if ticker == "" {
@@ -24,7 +23,7 @@ func registerInsiderRoutes(router chi.Router, db *sql.DB) {
 			return
 		}
 
-		count, err := syncTickerInsiders(r, securitiesDBInsiders, insiderRepo, ticker)
+		count, err := refreshTickerInsiders(r.Context(), db, clients, ticker)
 		if err != nil {
 			log.Printf("insider sync failed for %s: %v", ticker, err)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
@@ -40,8 +39,42 @@ func registerInsiderRoutes(router chi.Router, db *sql.DB) {
 	})
 }
 
+func ensureTickerInsiders(
+	ctx context.Context,
+	db *sql.DB,
+	clients earningsClients,
+	ticker string,
+) (int, error) {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	if ticker == "" {
+		return 0, fmt.Errorf("ticker is required")
+	}
+
+	insiderRepo := insiders.NewRepository(db)
+	transactions, err := insiderRepo.ListRecentByTicker(ctx, ticker, 10)
+	if err != nil {
+		return 0, err
+	}
+
+	if len(transactions) > 0 && !insiderTransactionsAreStale(transactions, 24*time.Hour) {
+		return 0, nil
+	}
+
+	return syncTickerInsiders(ctx, clients.securitiesDBInsiders, insiderRepo, ticker)
+}
+
+func refreshTickerInsiders(
+	ctx context.Context,
+	db *sql.DB,
+	clients earningsClients,
+	ticker string,
+) (int, error) {
+	insiderRepo := insiders.NewRepository(db)
+	return syncTickerInsiders(ctx, clients.securitiesDBInsiders, insiderRepo, ticker)
+}
+
 func syncTickerInsiders(
-	r *http.Request,
+	ctx context.Context,
 	client *marketdata.SecuritiesDBInsiderClient,
 	insiderRepo *insiders.Repository,
 	ticker string,
@@ -50,20 +83,44 @@ func syncTickerInsiders(
 	if ticker == "" {
 		return 0, fmt.Errorf("ticker is required")
 	}
+	if client == nil {
+		return 0, fmt.Errorf("SecuritiesDB insider client is not configured")
+	}
 
-	transactions, err := client.FetchTransactions(r.Context(), ticker)
+	transactions, err := client.FetchTransactions(ctx, ticker)
 	if err != nil {
+		log.Printf("SecuritiesDB insider provider failed for %s: %v", ticker, err)
 		return 0, err
 	}
 
-	if err := insiderRepo.ReplaceForTicker(r.Context(), ticker, transactions); err != nil {
+	if err := insiderRepo.ReplaceForTicker(ctx, ticker, transactions); err != nil {
 		return 0, err
 	}
 
-	log.Printf("SecuritiesDB insider sync returned %d transactions for %s", len(transactions), ticker)
+	log.Printf("SecuritiesDB insider sync saved ticker=%s transactions=%d", ticker, len(transactions))
 
 	return len(transactions), nil
 }
+
+func insiderTransactionsAreStale(transactions []insiders.Transaction, maxAge time.Duration) bool {
+	if len(transactions) == 0 {
+		return true
+	}
+
+	newest := time.Time{}
+	for _, transaction := range transactions {
+		createdAt, ok := parseSQLiteTimestamp(transaction.CreatedAt)
+		if !ok {
+			return true
+		}
+		if createdAt.After(newest) {
+			newest = createdAt
+		}
+	}
+
+	return newest.IsZero() || time.Since(newest) > maxAge
+}
+
 func loadRecentInsiders(r *http.Request, db *sql.DB, ticker string, limit int) []insiders.Transaction {
 	insiderRepo := insiders.NewRepository(db)
 
