@@ -8,12 +8,16 @@ import (
 )
 
 type PriceTarget struct {
-	Ticker        string
-	Consensus     float64
-	CurrentPrice  float64
-	UpsidePercent float64
-	Source        string
-	UpdatedAt     string
+	Ticker         string
+	ProviderSymbol string
+	Consensus      float64
+	High           float64
+	Low            float64
+	Median         float64
+	CurrentPrice   float64
+	UpsidePercent  float64
+	Source         string
+	UpdatedAt      string
 }
 
 type Repository struct {
@@ -34,7 +38,11 @@ func (r *Repository) EnsureSchema(ctx context.Context) error {
 	if _, err := r.db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS analyst_price_targets (
 			ticker TEXT PRIMARY KEY,
+			provider_symbol TEXT NOT NULL DEFAULT '',
 			consensus REAL NOT NULL DEFAULT 0,
+			high REAL NOT NULL DEFAULT 0,
+			low REAL NOT NULL DEFAULT 0,
+			median REAL NOT NULL DEFAULT 0,
 			current_price REAL NOT NULL DEFAULT 0,
 			upside_percent REAL NOT NULL DEFAULT 0,
 			source TEXT NOT NULL DEFAULT '',
@@ -45,11 +53,15 @@ func (r *Repository) EnsureSchema(ctx context.Context) error {
 	}
 
 	columns := map[string]string{
-		"consensus":      "REAL NOT NULL DEFAULT 0",
-		"current_price":  "REAL NOT NULL DEFAULT 0",
-		"upside_percent": "REAL NOT NULL DEFAULT 0",
-		"source":         "TEXT NOT NULL DEFAULT ''",
-		"updated_at":     "TEXT NOT NULL DEFAULT ''",
+		"provider_symbol": "TEXT NOT NULL DEFAULT ''",
+		"consensus":       "REAL NOT NULL DEFAULT 0",
+		"high":            "REAL NOT NULL DEFAULT 0",
+		"low":             "REAL NOT NULL DEFAULT 0",
+		"median":          "REAL NOT NULL DEFAULT 0",
+		"current_price":   "REAL NOT NULL DEFAULT 0",
+		"upside_percent":  "REAL NOT NULL DEFAULT 0",
+		"source":          "TEXT NOT NULL DEFAULT ''",
+		"updated_at":      "TEXT NOT NULL DEFAULT ''",
 	}
 
 	for column, definition := range columns {
@@ -109,22 +121,34 @@ func (r *Repository) Upsert(ctx context.Context, target PriceTarget) error {
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO analyst_price_targets (
 			ticker,
+			provider_symbol,
 			consensus,
+			high,
+			low,
+			median,
 			current_price,
 			upside_percent,
 			source,
 			updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 		ON CONFLICT(ticker) DO UPDATE SET
+			provider_symbol = excluded.provider_symbol,
 			consensus = excluded.consensus,
+			high = excluded.high,
+			low = excluded.low,
+			median = excluded.median,
 			current_price = excluded.current_price,
 			upside_percent = excluded.upside_percent,
 			source = excluded.source,
 			updated_at = CURRENT_TIMESTAMP;
 	`,
 		ticker,
+		strings.TrimSpace(target.ProviderSymbol),
 		target.Consensus,
+		target.High,
+		target.Low,
+		target.Median,
 		target.CurrentPrice,
 		target.UpsidePercent,
 		target.Source,
@@ -141,7 +165,11 @@ func (r *Repository) GetByTicker(ctx context.Context, ticker string) (PriceTarge
 	err := r.db.QueryRowContext(ctx, `
 		SELECT
 			ticker,
+			COALESCE(provider_symbol, ''),
 			consensus,
+			COALESCE(high, 0),
+			COALESCE(low, 0),
+			COALESCE(median, 0),
 			current_price,
 			upside_percent,
 			source,
@@ -150,7 +178,11 @@ func (r *Repository) GetByTicker(ctx context.Context, ticker string) (PriceTarge
 		WHERE ticker = ?;
 	`, ticker).Scan(
 		&target.Ticker,
+		&target.ProviderSymbol,
 		&target.Consensus,
+		&target.High,
+		&target.Low,
+		&target.Median,
 		&target.CurrentPrice,
 		&target.UpsidePercent,
 		&target.Source,

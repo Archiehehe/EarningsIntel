@@ -4,9 +4,10 @@ import (
     "insider-earnings-tracker/internal/analyst"
     "insider-earnings-tracker/internal/earnings"
     "insider-earnings-tracker/internal/insiders"
+    "insider-earnings-tracker/internal/tickeridentity"
 )
 
-templ TickerPage(ticker string, events []earnings.Event, insiderTransactions []insiders.Transaction, analystTarget analyst.PriceTarget, hasAnalystTarget bool, syncMessage string) {
+templ TickerPage(ticker string, events []earnings.Event, insiderTransactions []insiders.Transaction, analystTarget analyst.PriceTarget, hasAnalystTarget bool, profile tickeridentity.Profile, syncMessage string) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -80,11 +81,8 @@ if syncMessage != "" {
 <div class="metric-mini-grid">
 <div class="metric-mini-card">
 <span>Insiders</span>
-if len(insiderTransactions) > 0 {
-<strong>{ InsiderSummaryLabel(insiderTransactions) }</strong>
-} else {
-<strong>No recent filings</strong>
-}
+<strong>{ InsiderCardLabel(insiderTransactions, profile) }</strong>
+<a class="metric-mini-link" href={ NasdaqInsiderActivityURL(ticker) } target="_blank" rel="noopener noreferrer">Nasdaq insider activity</a>
 </div>
 <div class="metric-mini-card">
 <span>Consensus PT</span>

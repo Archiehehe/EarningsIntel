@@ -14,13 +14,14 @@ import (
 )
 
 type PriceTargetConsensus struct {
-	Ticker        string
-	High          float64
-	Low           float64
-	Consensus     float64
-	Median        float64
-	CurrentPrice  float64
-	UpsidePercent float64
+	Ticker         string
+	ProviderSymbol string
+	High           float64
+	Low            float64
+	Consensus      float64
+	Median         float64
+	CurrentPrice   float64
+	UpsidePercent  float64
 }
 
 type FMPPriceTargetClient struct {
@@ -78,13 +79,14 @@ func (c *FMPPriceTargetClient) FetchConsensus(ctx context.Context, ticker string
 	item := payload[0]
 
 	return PriceTargetConsensus{
-		Ticker:        ticker,
-		High:          item.TargetHigh,
-		Low:           item.TargetLow,
-		Consensus:     item.TargetConsensus,
-		Median:        item.TargetMedian,
-		CurrentPrice:  item.CurrentPrice,
-		UpsidePercent: item.UpsidePercent,
+		Ticker:         ticker,
+		ProviderSymbol: ticker,
+		High:           item.TargetHigh,
+		Low:            item.TargetLow,
+		Consensus:      item.TargetConsensus,
+		Median:         item.TargetMedian,
+		CurrentPrice:   item.CurrentPrice,
+		UpsidePercent:  item.UpsidePercent,
 	}, nil
 }
 
@@ -160,13 +162,14 @@ func (c *SentiSensePriceTargetClient) FetchConsensus(ctx context.Context, ticker
 	}
 
 	return PriceTargetConsensus{
-		Ticker:        ticker,
-		High:          firstPositiveJSONNumber(payload, "targetHigh", "high"),
-		Low:           firstPositiveJSONNumber(payload, "targetLow", "low"),
-		Consensus:     target,
-		Median:        firstPositiveJSONNumber(payload, "targetMedian", "median", "targetMean", "targetConsensus", "consensus", "mean"),
-		CurrentPrice:  firstPositiveJSONNumber(payload, "currentPrice", "previousClose"),
-		UpsidePercent: firstJSONNumber(payload, "upsidePercent", "upsideToCurrent"),
+		Ticker:         ticker,
+		ProviderSymbol: ticker,
+		High:           firstPositiveJSONNumber(payload, "targetHigh", "high"),
+		Low:            firstPositiveJSONNumber(payload, "targetLow", "low"),
+		Consensus:      target,
+		Median:         firstPositiveJSONNumber(payload, "targetMedian", "median", "targetMean", "targetConsensus", "consensus", "mean"),
+		CurrentPrice:   firstPositiveJSONNumber(payload, "currentPrice", "previousClose"),
+		UpsidePercent:  firstJSONNumber(payload, "upsidePercent", "upsideToCurrent"),
 	}, nil
 }
 
@@ -321,11 +324,12 @@ func (c *FinnhubPriceTargetClient) FetchConsensus(ctx context.Context, ticker st
 	}
 
 	return PriceTargetConsensus{
-		Ticker:    ticker,
-		High:      payload.TargetHigh,
-		Low:       payload.TargetLow,
-		Consensus: payload.TargetMean,
-		Median:    payload.TargetMedian,
+		Ticker:         ticker,
+		ProviderSymbol: ticker,
+		High:           payload.TargetHigh,
+		Low:            payload.TargetLow,
+		Consensus:      payload.TargetMean,
+		Median:         payload.TargetMedian,
 	}, nil
 }
 
@@ -392,9 +396,10 @@ func (c *AlphaVantagePriceTargetClient) FetchConsensus(ctx context.Context, tick
 	}
 
 	return PriceTargetConsensus{
-		Ticker:    ticker,
-		Consensus: target,
-		Median:    target,
+		Ticker:         ticker,
+		ProviderSymbol: ticker,
+		Consensus:      target,
+		Median:         target,
 	}, nil
 }
 

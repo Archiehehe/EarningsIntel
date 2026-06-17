@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
@@ -222,17 +223,23 @@ func main() {
 			syncMessage = "No earnings history or calendar events were found across providers."
 		}
 
-		if _, err := ensureTickerInsiders(r.Context(), db, clients, ticker); err != nil {
-			log.Printf("ticker page insider ensure failed for %s: %v", ticker, err)
+		resolution, err := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+		if err != nil {
+			log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(err))
+			resolution = fallbackResolution(ticker)
 		}
 
-		if _, err := ensureTickerAnalystTarget(r.Context(), db, clients, ticker); err != nil {
-			log.Printf("ticker page analyst target ensure failed for %s: %v", ticker, err)
+		if _, err := ensureTickerInsiders(r.Context(), db, clients, ticker, resolution); err != nil {
+			log.Printf("ticker page insider ensure failed for %s: %s", ticker, sanitizeLogError(err))
+		}
+
+		if _, err := ensureTickerAnalystTarget(r.Context(), db, clients, ticker, resolution); err != nil {
+			log.Printf("ticker page analyst target ensure failed for %s: %s", ticker, sanitizeLogError(err))
 		}
 
 		insiderTransactions := loadRecentInsiders(r, db, ticker, 10)
 		analystTarget, hasAnalystTarget := loadAnalystTarget(r, db, ticker)
-		templates.TickerPage(ticker, events, insiderTransactions, analystTarget, hasAnalystTarget, syncMessage).Render(r.Context(), w)
+		templates.TickerPage(ticker, events, insiderTransactions, analystTarget, hasAnalystTarget, resolution.Profile, syncMessage).Render(r.Context(), w)
 	})
 
 	r.Post("/ticker/{ticker}/earnings/sync", func(w http.ResponseWriter, r *http.Request) {
@@ -252,7 +259,7 @@ func main() {
 			return
 		}
 
-		count, err := syncTickerCalendar(r, cfg, clients, earningsRepo, ticker)
+		count, err := syncTickerCalendar(r, db, cfg, clients, earningsRepo, ticker)
 		if err != nil {
 			log.Printf("calendar sync failed for %s", ticker)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
@@ -279,7 +286,7 @@ func main() {
 			return
 		}
 
-		count, err := syncTickerHistory(r, cfg, clients, earningsRepo, ticker)
+		count, err := syncTickerHistory(r, db, cfg, clients, earningsRepo, ticker)
 		if err != nil {
 			log.Printf("history sync failed for %s", ticker)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
@@ -306,7 +313,7 @@ func main() {
 			return
 		}
 
-		count, err := syncTickerReactions(r, cfg, clients, earningsRepo, ticker)
+		count, err := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
 		if err != nil {
 			log.Printf("reaction sync failed for %s", ticker)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
@@ -333,12 +340,19 @@ func main() {
 
 func syncTickerCalendar(
 	r *http.Request,
+	db *sql.DB,
 	cfg config.Config,
 	clients earningsClients,
 	earningsRepo *earnings.Repository,
 	ticker string,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	resolution, err := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+	if err != nil {
+		log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(err))
+		resolution = fallbackResolution(ticker)
+	}
 
 	existingEvents, err := earningsRepo.ListByTicker(r.Context(), ticker)
 	if err != nil {
@@ -359,9 +373,12 @@ func syncTickerCalendar(
 		} else {
 			filtered := []earnings.Event{}
 
+			candidates := candidateSet(candidateSymbols(resolution, "finnhub", ticker))
 			for _, event := range finnhubEvents {
-				if strings.EqualFold(event.Ticker, ticker) {
+				providerSymbol := strings.ToUpper(strings.TrimSpace(event.Ticker))
+				if candidates[providerSymbol] {
 					event.Ticker = ticker
+					event.Notes = appendProviderSymbolNote(event.Notes, "Finnhub", providerSymbol)
 					filtered = append(filtered, event)
 				}
 			}
@@ -372,10 +389,25 @@ func syncTickerCalendar(
 	}
 
 	if cfg.AlphaVantageAPIKey != "" {
-		alphaCalendarEvents, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), ticker)
-		if err != nil {
-			log.Printf("Alpha Vantage calendar sync failed for %s", ticker)
-		} else {
+		alphaCalendarEvents := []earnings.Event{}
+		for _, candidate := range candidateSymbols(resolution, "alpha", ticker) {
+			events, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), candidate)
+			if err != nil {
+				log.Printf("provider attempt failed provider=alpha_calendar ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+				continue
+			}
+			if len(events) == 0 {
+				log.Printf("provider attempt returned no calendar events provider=alpha_calendar ticker=%s candidate=%s", ticker, candidate)
+				continue
+			}
+			alphaCalendarEvents = events
+			log.Printf("provider success provider=alpha_calendar ticker=%s candidate=%s events=%d", ticker, candidate, len(events))
+			for i := range alphaCalendarEvents {
+				alphaCalendarEvents[i].Notes = appendProviderSymbolNote(alphaCalendarEvents[i].Notes, "Alpha Vantage", candidate)
+			}
+			break
+		}
+		if len(alphaCalendarEvents) > 0 {
 			for i := range alphaCalendarEvents {
 				alphaCalendarEvents[i].Ticker = ticker
 			}
@@ -386,10 +418,25 @@ func syncTickerCalendar(
 	}
 
 	if cfg.FMPAPIKey != "" {
-		fmpCalendarEvents, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), ticker)
-		if err != nil {
-			log.Printf("FMP calendar sync failed for %s", ticker)
-		} else {
+		fmpCalendarEvents := []earnings.Event{}
+		for _, candidate := range candidateSymbols(resolution, "fmp", ticker) {
+			events, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), candidate)
+			if err != nil {
+				log.Printf("provider attempt failed provider=fmp_calendar ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+				continue
+			}
+			if len(events) == 0 {
+				log.Printf("provider attempt returned no calendar events provider=fmp_calendar ticker=%s candidate=%s", ticker, candidate)
+				continue
+			}
+			fmpCalendarEvents = events
+			log.Printf("provider success provider=fmp_calendar ticker=%s candidate=%s events=%d", ticker, candidate, len(events))
+			for i := range fmpCalendarEvents {
+				fmpCalendarEvents[i].Notes = appendProviderSymbolNote(fmpCalendarEvents[i].Notes, "FMP", candidate)
+			}
+			break
+		}
+		if len(fmpCalendarEvents) > 0 {
 			for i := range fmpCalendarEvents {
 				fmpCalendarEvents[i].Ticker = ticker
 			}
@@ -414,12 +461,19 @@ func syncTickerCalendar(
 }
 func syncTickerHistory(
 	r *http.Request,
+	db *sql.DB,
 	cfg config.Config,
 	clients earningsClients,
 	earningsRepo *earnings.Repository,
 	ticker string,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	resolution, err := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+	if err != nil {
+		log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(err))
+		resolution = fallbackResolution(ticker)
+	}
 
 	existingEvents, err := earningsRepo.ListByTicker(r.Context(), ticker)
 	if err != nil {
@@ -431,22 +485,44 @@ func syncTickerHistory(
 	historyEvents := []earnings.Event{}
 
 	if cfg.FMPAPIKey != "" {
-		fmpEvents, err := clients.fmp.FetchEarnings(r.Context(), ticker)
-		if err != nil {
-			log.Printf("FMP earnings sync failed for %s", ticker)
-		} else {
+		for _, candidate := range candidateSymbols(resolution, "fmp", ticker) {
+			fmpEvents, err := clients.fmp.FetchEarnings(r.Context(), candidate)
+			if err != nil {
+				log.Printf("provider attempt failed provider=fmp_earnings ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+				continue
+			}
+			if len(fmpEvents) == 0 {
+				log.Printf("provider attempt returned no history events provider=fmp_earnings ticker=%s candidate=%s", ticker, candidate)
+				continue
+			}
+			for i := range fmpEvents {
+				fmpEvents[i].Ticker = ticker
+				fmpEvents[i].Notes = appendProviderSymbolNote(fmpEvents[i].Notes, "FMP", candidate)
+			}
 			historyEvents = appendUniqueEvents(historyEvents, fmpEvents)
-			log.Printf("FMP earnings sync returned %d events for %s", len(fmpEvents), ticker)
+			log.Printf("provider success provider=fmp_earnings ticker=%s candidate=%s events=%d", ticker, candidate, len(fmpEvents))
+			break
 		}
 	}
 
 	if len(historyEvents) == 0 && cfg.AlphaVantageAPIKey != "" {
-		alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), ticker)
-		if err != nil {
-			log.Printf("Alpha Vantage earnings sync failed for %s", ticker)
-		} else {
+		for _, candidate := range candidateSymbols(resolution, "alpha", ticker) {
+			alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), candidate)
+			if err != nil {
+				log.Printf("provider attempt failed provider=alpha_earnings ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+				continue
+			}
+			if len(alphaEvents) == 0 {
+				log.Printf("provider attempt returned no history events provider=alpha_earnings ticker=%s candidate=%s", ticker, candidate)
+				continue
+			}
+			for i := range alphaEvents {
+				alphaEvents[i].Ticker = ticker
+				alphaEvents[i].Notes = appendProviderSymbolNote(alphaEvents[i].Notes, "Alpha Vantage", candidate)
+			}
 			historyEvents = appendUniqueEvents(historyEvents, alphaEvents)
-			log.Printf("Alpha Vantage earnings sync returned %d events for %s", len(alphaEvents), ticker)
+			log.Printf("provider success provider=alpha_earnings ticker=%s candidate=%s events=%d", ticker, candidate, len(alphaEvents))
+			break
 		}
 	}
 
@@ -466,12 +542,19 @@ func syncTickerHistory(
 
 func syncTickerReactions(
 	r *http.Request,
+	db *sql.DB,
 	cfg config.Config,
 	clients earningsClients,
 	earningsRepo *earnings.Repository,
 	ticker string,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	resolution, err := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+	if err != nil {
+		log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(err))
+		resolution = fallbackResolution(ticker)
+	}
 
 	events, err := earningsRepo.ListByTicker(r.Context(), ticker)
 	if err != nil {
@@ -484,10 +567,28 @@ func syncTickerReactions(
 		return 0, nil
 	}
 
-	points, err := clients.prices.FetchDailyPrices(r.Context(), ticker)
-	if err != nil {
-		log.Printf("Twelve Data price sync failed for %s", ticker)
-		return 0, err
+	var points []marketdata.PricePoint
+	var priceSymbol string
+	var lastPriceErr error
+	for _, candidate := range candidateSymbols(resolution, "twelvedata", ticker) {
+		points, err = clients.prices.FetchDailyPrices(r.Context(), candidate)
+		if err != nil {
+			lastPriceErr = err
+			log.Printf("provider attempt failed provider=twelvedata_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+		if len(points) == 0 {
+			log.Printf("provider attempt returned no prices provider=twelvedata_reactions ticker=%s candidate=%s", ticker, candidate)
+			continue
+		}
+		priceSymbol = candidate
+		break
+	}
+	if len(points) == 0 {
+		if lastPriceErr != nil {
+			return 0, lastPriceErr
+		}
+		return 0, nil
 	}
 
 	updated := 0
@@ -513,21 +614,22 @@ func syncTickerReactions(
 		return 0, err
 	}
 
-	log.Printf("calculated price reactions for %d reported earnings events for %s", updated, ticker)
+	log.Printf("calculated price reactions for %d reported earnings events for %s provider_symbol=%s", updated, ticker, priceSymbol)
 
 	return updated, nil
 }
 
 func syncTickerEarnings(
 	r *http.Request,
+	db *sql.DB,
 	cfg config.Config,
 	clients earningsClients,
 	earningsRepo *earnings.Repository,
 	ticker string,
 ) string {
-	calendarCount, calendarErr := syncTickerCalendar(r, cfg, clients, earningsRepo, ticker)
-	historyCount, historyErr := syncTickerHistory(r, cfg, clients, earningsRepo, ticker)
-	_, reactionErr := syncTickerReactions(r, cfg, clients, earningsRepo, ticker)
+	calendarCount, calendarErr := syncTickerCalendar(r, db, cfg, clients, earningsRepo, ticker)
+	historyCount, historyErr := syncTickerHistory(r, db, cfg, clients, earningsRepo, ticker)
+	_, reactionErr := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
 
 	if calendarErr != nil || historyErr != nil || reactionErr != nil {
 		return "error"
@@ -723,4 +825,34 @@ func shouldReplaceEvent(current earnings.Event, candidate earnings.Event) bool {
 	candidateIsReal := candidateActual != "" && candidateActual != "pending" && candidateActual != "n/a"
 
 	return currentIsWeak && candidateIsReal
+}
+
+func candidateSet(candidates []string) map[string]bool {
+	set := map[string]bool{}
+	for _, candidate := range candidates {
+		candidate = strings.ToUpper(strings.TrimSpace(candidate))
+		if candidate == "" {
+			continue
+		}
+		set[candidate] = true
+	}
+
+	return set
+}
+
+func appendProviderSymbolNote(notes string, provider string, symbol string) string {
+	symbol = strings.TrimSpace(symbol)
+	if symbol == "" {
+		return notes
+	}
+
+	addition := strings.TrimSpace(provider) + " symbol: " + symbol
+	if strings.TrimSpace(notes) == "" {
+		return addition
+	}
+	if strings.Contains(notes, addition) {
+		return notes
+	}
+
+	return notes + " | " + addition
 }

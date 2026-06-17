@@ -12,6 +12,7 @@ import (
 	"insider-earnings-tracker/internal/analyst"
 	"insider-earnings-tracker/internal/earnings"
 	"insider-earnings-tracker/internal/insiders"
+	"insider-earnings-tracker/internal/tickeridentity"
 )
 
 func ReactionClass(value string) string {
@@ -268,6 +269,31 @@ func InsiderSummaryLabel(transactions []insiders.Transaction) string {
 	}
 
 	return fmt.Sprintf("%d buys / %d sells", buys, sells)
+}
+
+func InsiderCardLabel(transactions []insiders.Transaction, profile tickeridentity.Profile) string {
+	if len(transactions) > 0 {
+		return InsiderSummaryLabel(transactions)
+	}
+
+	if profile.IsADR || profile.IsForeignIssuer {
+		return "Limited foreign issuer coverage"
+	}
+
+	return "No recent filings"
+}
+
+func NasdaqInsiderActivityURL(ticker string) string {
+	ticker = strings.ToLower(strings.TrimSpace(ticker))
+	if ticker == "" {
+		return "https://www.nasdaq.com/market-activity/stocks/insider-activity"
+	}
+
+	return "https://www.nasdaq.com/market-activity/stocks/" + url.PathEscape(ticker) + "/insider-activity"
+}
+
+func IsLimitedForeignCoverage(transactions []insiders.Transaction, profile tickeridentity.Profile) bool {
+	return len(transactions) == 0 && (profile.IsADR || profile.IsForeignIssuer)
 }
 
 func FormatPriceTarget(value float64) string {

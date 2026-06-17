@@ -11,6 +11,7 @@ import (
 
 	"insider-earnings-tracker/internal/analyst"
 	"insider-earnings-tracker/internal/marketdata"
+	"insider-earnings-tracker/internal/tickeridentity"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -25,9 +26,15 @@ func registerAnalystRoutes(router chi.Router, db *sql.DB, clients earningsClient
 			return
 		}
 
-		count, err := syncTickerAnalystTarget(r.Context(), clients, analystRepo, ticker)
+		resolution, resolveErr := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+		if resolveErr != nil {
+			log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(resolveErr))
+			resolution = fallbackResolution(ticker)
+		}
+
+		count, err := syncTickerAnalystTarget(r.Context(), clients, analystRepo, ticker, resolution)
 		if err != nil {
-			log.Printf("analyst target sync failed for %s: %v", ticker, err)
+			log.Printf("analyst target sync failed for %s: %s", ticker, sanitizeLogError(err))
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=analyst_target_error", http.StatusSeeOther)
 			return
 		}
@@ -46,6 +53,7 @@ func ensureTickerAnalystTarget(
 	db *sql.DB,
 	clients earningsClients,
 	ticker string,
+	resolution tickeridentity.Resolution,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 	if ticker == "" {
@@ -62,17 +70,17 @@ func ensureTickerAnalystTarget(
 		return 0, nil
 	}
 
-	count, err := syncTickerAnalystTarget(ctx, clients, analystRepo, ticker)
+	count, err := syncTickerAnalystTarget(ctx, clients, analystRepo, ticker, resolution)
 	if err == nil {
 		return count, nil
 	}
 
 	if found && target.Consensus > 0 && target.CurrentPrice <= 0 {
-		backfillCount, backfillErr := backfillAnalystTargetDenominator(ctx, clients, analystRepo, target)
+		backfillCount, backfillErr := backfillAnalystTargetDenominator(ctx, clients, analystRepo, target, resolution)
 		if backfillErr == nil {
 			return backfillCount, nil
 		}
-		log.Printf("cached analyst target denominator backfill failed for %s: %v", ticker, backfillErr)
+		log.Printf("cached analyst target denominator backfill failed for %s: %s", ticker, sanitizeLogError(backfillErr))
 	}
 
 	return 0, err
@@ -83,13 +91,14 @@ func syncTickerAnalystTarget(
 	clients earningsClients,
 	analystRepo *analyst.Repository,
 	ticker string,
+	resolution tickeridentity.Resolution,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 	if ticker == "" {
 		return 0, fmt.Errorf("ticker is required")
 	}
 
-	consensus, source, err := fetchAnalystConsensus(ctx, clients, ticker)
+	consensus, source, providerSymbol, err := fetchAnalystConsensus(ctx, clients, ticker, resolution)
 	if err != nil {
 		return 0, err
 	}
@@ -103,11 +112,11 @@ func syncTickerAnalystTarget(
 	}
 
 	if consensus.CurrentPrice <= 0 {
-		currentPrice, priceErr := fetchAnalystTargetDenominator(ctx, clients, ticker)
+		currentPrice, priceErr := fetchAnalystTargetDenominator(ctx, clients, ticker, resolution)
 		if priceErr == nil && currentPrice > 0 {
 			consensus.CurrentPrice = currentPrice
 		} else {
-			log.Printf("analyst target price denominator unavailable for %s: %v", ticker, priceErr)
+			log.Printf("analyst target price denominator unavailable for %s: %s", ticker, sanitizeLogError(priceErr))
 		}
 	}
 
@@ -116,11 +125,15 @@ func syncTickerAnalystTarget(
 	}
 
 	target := analyst.PriceTarget{
-		Ticker:        ticker,
-		Consensus:     consensus.Consensus,
-		CurrentPrice:  consensus.CurrentPrice,
-		UpsidePercent: consensus.UpsidePercent,
-		Source:        source,
+		Ticker:         ticker,
+		ProviderSymbol: providerSymbol,
+		Consensus:      consensus.Consensus,
+		High:           consensus.High,
+		Low:            consensus.Low,
+		Median:         consensus.Median,
+		CurrentPrice:   consensus.CurrentPrice,
+		UpsidePercent:  consensus.UpsidePercent,
+		Source:         source,
 	}
 
 	if err := analystRepo.Upsert(ctx, target); err != nil {
@@ -128,9 +141,10 @@ func syncTickerAnalystTarget(
 	}
 
 	log.Printf(
-		"analyst target sync saved ticker=%s source=%s consensus=%.2f current_price=%.2f upside_percent=%.1f",
+		"analyst target sync saved ticker=%s source=%s provider_symbol=%s consensus=%.2f current_price=%.2f upside_percent=%.1f",
 		ticker,
 		source,
+		providerSymbol,
 		consensus.Consensus,
 		consensus.CurrentPrice,
 		consensus.UpsidePercent,
@@ -139,58 +153,65 @@ func syncTickerAnalystTarget(
 	return 1, nil
 }
 
-func fetchAnalystConsensus(ctx context.Context, clients earningsClients, ticker string) (marketdata.PriceTargetConsensus, string, error) {
-	consensus, err := clients.sentiSensePriceTarget.FetchConsensus(ctx, ticker)
-	if err == nil && consensus.Consensus > 0 {
-		return consensus, "SentiSense Analyst Consensus", nil
+func fetchAnalystConsensus(ctx context.Context, clients earningsClients, ticker string, resolution tickeridentity.Resolution) (marketdata.PriceTargetConsensus, string, string, error) {
+	providers := []struct {
+		key    string
+		source string
+		fetch  func(context.Context, string) (marketdata.PriceTargetConsensus, error)
+	}{
+		{key: "sentisense", source: "SentiSense Analyst Consensus", fetch: clients.sentiSensePriceTarget.FetchConsensus},
+		{key: "fmp", source: "FMP Price Target Consensus", fetch: clients.fmpPriceTarget.FetchConsensus},
+		{key: "finnhub", source: "Finnhub Price Target", fetch: clients.finnhubPriceTarget.FetchConsensus},
+		{key: "alpha", source: "Alpha Vantage AnalystTargetPrice", fetch: clients.alphaPriceTarget.FetchConsensus},
 	}
-	logProviderFailure("SentiSense analyst target", ticker, err, consensus.Consensus)
 
-	consensus, err = clients.fmpPriceTarget.FetchConsensus(ctx, ticker)
-	if err == nil && consensus.Consensus > 0 {
-		return consensus, "FMP Price Target Consensus", nil
+	for _, provider := range providers {
+		for _, candidate := range candidateSymbols(resolution, provider.key, ticker) {
+			consensus, err := provider.fetch(ctx, candidate)
+			if err == nil && consensus.Consensus > 0 {
+				providerSymbol := firstNonEmptyString(consensus.ProviderSymbol, consensus.Ticker, candidate)
+				log.Printf("analyst provider success provider=%s ticker=%s candidate=%s provider_symbol=%s", provider.key, ticker, candidate, providerSymbol)
+				return consensus, provider.source, providerSymbol, nil
+			}
+			logProviderFailure(provider.key+" analyst target", ticker, candidate, err, consensus.Consensus)
+		}
 	}
-	logProviderFailure("FMP analyst target", ticker, err, consensus.Consensus)
 
-	consensus, err = clients.finnhubPriceTarget.FetchConsensus(ctx, ticker)
-	if err == nil && consensus.Consensus > 0 {
-		return consensus, "Finnhub Price Target", nil
-	}
-	logProviderFailure("Finnhub analyst target", ticker, err, consensus.Consensus)
-
-	consensus, err = clients.alphaPriceTarget.FetchConsensus(ctx, ticker)
-	if err == nil && consensus.Consensus > 0 {
-		return consensus, "Alpha Vantage AnalystTargetPrice", nil
-	}
-	logProviderFailure("Alpha Vantage analyst target", ticker, err, consensus.Consensus)
-
-	return marketdata.PriceTargetConsensus{}, "", fmt.Errorf("no analyst price target found for %s across providers", ticker)
+	return marketdata.PriceTargetConsensus{}, "", "", fmt.Errorf("no analyst price target found for %s across providers", ticker)
 }
 
-func fetchAnalystTargetDenominator(ctx context.Context, clients earningsClients, ticker string) (float64, error) {
-	currentPrice, err := clients.alphaPriceTarget.FetchCurrentPrice(ctx, ticker)
-	if err == nil && currentPrice > 0 {
-		return currentPrice, nil
+func fetchAnalystTargetDenominator(ctx context.Context, clients earningsClients, ticker string, resolution tickeridentity.Resolution) (float64, error) {
+	for _, candidate := range candidateSymbols(resolution, "alpha", ticker) {
+		currentPrice, err := clients.alphaPriceTarget.FetchCurrentPrice(ctx, candidate)
+		if err == nil && currentPrice > 0 {
+			return currentPrice, nil
+		}
+		log.Printf("quote provider failed provider=alpha ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
 	}
-	log.Printf("Alpha Vantage quote provider failed for %s: %v", ticker, err)
 
-	currentPrice, err = marketdata.FetchNasdaqCurrentPrice(ctx, ticker)
-	if err == nil && currentPrice > 0 {
-		return currentPrice, nil
+	for _, candidate := range candidateSymbols(resolution, "nasdaq", ticker) {
+		currentPrice, err := marketdata.FetchNasdaqCurrentPrice(ctx, candidate)
+		if err == nil && currentPrice > 0 {
+			return currentPrice, nil
+		}
+		log.Printf("quote provider failed provider=nasdaq ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
 	}
-	log.Printf("Nasdaq quote provider failed for %s: %v", ticker, err)
 
-	currentPrice, err = fetchTwelveDataLatestClose(ctx, clients, ticker)
-	if err == nil && currentPrice > 0 {
-		return currentPrice, nil
+	for _, candidate := range candidateSymbols(resolution, "twelvedata", ticker) {
+		currentPrice, err := fetchTwelveDataLatestClose(ctx, clients, candidate)
+		if err == nil && currentPrice > 0 {
+			return currentPrice, nil
+		}
+		log.Printf("quote provider failed provider=twelvedata ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
 	}
-	log.Printf("Twelve Data quote provider failed for %s: %v", ticker, err)
 
-	currentPrice, err = marketdata.FetchStooqCurrentPrice(ctx, ticker)
-	if err == nil && currentPrice > 0 {
-		return currentPrice, nil
+	for _, candidate := range candidateSymbols(resolution, "stooq", ticker) {
+		currentPrice, err := marketdata.FetchStooqCurrentPrice(ctx, candidate)
+		if err == nil && currentPrice > 0 {
+			return currentPrice, nil
+		}
+		log.Printf("quote provider failed provider=stooq ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
 	}
-	log.Printf("Stooq quote provider failed for %s: %v", ticker, err)
 
 	return 0, fmt.Errorf("no quote denominator found for %s", ticker)
 }
@@ -222,6 +243,7 @@ func backfillAnalystTargetDenominator(
 	clients earningsClients,
 	analystRepo *analyst.Repository,
 	target analyst.PriceTarget,
+	resolution tickeridentity.Resolution,
 ) (int, error) {
 	ticker := strings.ToUpper(strings.TrimSpace(target.Ticker))
 	if ticker == "" {
@@ -231,7 +253,7 @@ func backfillAnalystTargetDenominator(
 		return 0, fmt.Errorf("cached analyst target has no consensus for %s", ticker)
 	}
 
-	currentPrice, err := fetchAnalystTargetDenominator(ctx, clients, ticker)
+	currentPrice, err := fetchAnalystTargetDenominator(ctx, clients, ticker, resolution)
 	if err != nil {
 		return 0, err
 	}
@@ -245,9 +267,10 @@ func backfillAnalystTargetDenominator(
 	}
 
 	log.Printf(
-		"analyst target sync saved ticker=%s source=%s consensus=%.2f current_price=%.2f upside_percent=%.1f",
+		"analyst target sync saved ticker=%s source=%s provider_symbol=%s consensus=%.2f current_price=%.2f upside_percent=%.1f",
 		ticker,
 		target.Source,
+		target.ProviderSymbol,
 		target.Consensus,
 		target.CurrentPrice,
 		target.UpsidePercent,
@@ -256,13 +279,24 @@ func backfillAnalystTargetDenominator(
 	return 1, nil
 }
 
-func logProviderFailure(provider string, ticker string, err error, consensus float64) {
+func logProviderFailure(provider string, ticker string, candidate string, err error, consensus float64) {
 	if err != nil {
-		log.Printf("%s provider failed for %s: %v", provider, ticker, err)
+		log.Printf("provider attempt failed provider=%s ticker=%s candidate=%s error=%s", provider, ticker, candidate, sanitizeLogError(err))
 		return
 	}
 
-	log.Printf("%s provider returned no usable price target for %s: consensus=%.2f", provider, ticker, consensus)
+	log.Printf("provider attempt returned no usable price target provider=%s ticker=%s candidate=%s consensus=%.2f", provider, ticker, candidate, consensus)
+}
+
+func firstNonEmptyString(values ...string) string {
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			return value
+		}
+	}
+
+	return ""
 }
 
 func analystTargetIsStale(target analyst.PriceTarget, maxAge time.Duration) bool {
@@ -301,7 +335,7 @@ func loadAnalystTarget(r *http.Request, db *sql.DB, ticker string) (analyst.Pric
 
 	target, found, err := analystRepo.GetByTicker(r.Context(), ticker)
 	if err != nil {
-		log.Printf("failed to load analyst price target for %s: %v", ticker, err)
+		log.Printf("failed to load analyst price target for %s: %s", ticker, sanitizeLogError(err))
 		return analyst.PriceTarget{}, false
 	}
 

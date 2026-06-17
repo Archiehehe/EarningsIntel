@@ -410,6 +410,25 @@ color: var(--text);
 font-size: 1rem;
 }
 
+.metric-mini-card small {
+display: block;
+margin-top: 0.2rem;
+font-size: 0.82rem;
+line-height: 1.25;
+}
+
+.metric-mini-link {
+display: inline-block;
+margin-top: 0.35rem;
+color: var(--muted);
+font-size: 0.78rem;
+text-decoration: none;
+}
+
+.metric-mini-link:hover {
+color: var(--accent);
+}
+
 @media (max-width: 1150px) {
 .ticker-top-grid {
 grid-template-columns: 1fr !important;

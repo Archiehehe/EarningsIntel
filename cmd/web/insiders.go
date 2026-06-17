@@ -11,6 +11,7 @@ import (
 
 	"insider-earnings-tracker/internal/insiders"
 	"insider-earnings-tracker/internal/marketdata"
+	"insider-earnings-tracker/internal/tickeridentity"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -23,9 +24,15 @@ func registerInsiderRoutes(router chi.Router, db *sql.DB, clients earningsClient
 			return
 		}
 
-		count, err := refreshTickerInsiders(r.Context(), db, clients, ticker)
+		resolution, resolveErr := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+		if resolveErr != nil {
+			log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(resolveErr))
+			resolution = fallbackResolution(ticker)
+		}
+
+		count, err := refreshTickerInsiders(r.Context(), db, clients, ticker, resolution)
 		if err != nil {
-			log.Printf("insider sync failed for %s: %v", ticker, err)
+			log.Printf("insider sync failed for %s: %s", ticker, sanitizeLogError(err))
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
 			return
 		}
@@ -44,6 +51,7 @@ func ensureTickerInsiders(
 	db *sql.DB,
 	clients earningsClients,
 	ticker string,
+	resolution tickeridentity.Resolution,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 	if ticker == "" {
@@ -56,11 +64,11 @@ func ensureTickerInsiders(
 		return 0, err
 	}
 
-	if len(transactions) > 0 && !insiderTransactionsAreStale(transactions, 24*time.Hour) {
+	if len(transactions) > 0 && !insiderTransactionsAreStale(transactions, 24*time.Hour) && !resolution.Profile.IsADR && !resolution.Profile.IsForeignIssuer {
 		return 0, nil
 	}
 
-	return syncTickerInsiders(ctx, clients.securitiesDBInsiders, insiderRepo, ticker)
+	return syncTickerInsiders(ctx, clients.securitiesDBInsiders, insiderRepo, ticker, resolution)
 }
 
 func refreshTickerInsiders(
@@ -68,9 +76,10 @@ func refreshTickerInsiders(
 	db *sql.DB,
 	clients earningsClients,
 	ticker string,
+	resolution tickeridentity.Resolution,
 ) (int, error) {
 	insiderRepo := insiders.NewRepository(db)
-	return syncTickerInsiders(ctx, clients.securitiesDBInsiders, insiderRepo, ticker)
+	return syncTickerInsiders(ctx, clients.securitiesDBInsiders, insiderRepo, ticker, resolution)
 }
 
 func syncTickerInsiders(
@@ -78,6 +87,7 @@ func syncTickerInsiders(
 	client *marketdata.SecuritiesDBInsiderClient,
 	insiderRepo *insiders.Repository,
 	ticker string,
+	resolution tickeridentity.Resolution,
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 	if ticker == "" {
@@ -87,19 +97,43 @@ func syncTickerInsiders(
 		return 0, fmt.Errorf("SecuritiesDB insider client is not configured")
 	}
 
-	transactions, err := client.FetchTransactions(ctx, ticker)
-	if err != nil {
-		log.Printf("SecuritiesDB insider provider failed for %s: %v", ticker, err)
-		return 0, err
+	var lastErr error
+	candidates := candidateSymbols(resolution, "securitiesdb", ticker)
+	for i, candidate := range candidates {
+		transactions, err := client.FetchTransactions(ctx, candidate)
+		if err != nil {
+			lastErr = err
+			log.Printf("provider attempt failed provider=securitiesdb ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+
+		for i := range transactions {
+			transactions[i].Ticker = ticker
+		}
+
+		if len(transactions) == 0 && i < len(candidates)-1 {
+			log.Printf("provider attempt returned no insider rows provider=securitiesdb ticker=%s candidate=%s", ticker, candidate)
+			continue
+		}
+
+		if err := insiderRepo.ReplaceForTicker(ctx, ticker, transactions); err != nil {
+			return 0, err
+		}
+
+		if len(transactions) == 0 && (resolution.Profile.IsADR || resolution.Profile.IsForeignIssuer) {
+			log.Printf("foreign issuer limited insider coverage ticker=%s candidate=%s", ticker, candidate)
+		}
+
+		log.Printf("SecuritiesDB insider sync saved ticker=%s provider_symbol=%s transactions=%d", ticker, candidate, len(transactions))
+
+		return len(transactions), nil
 	}
 
-	if err := insiderRepo.ReplaceForTicker(ctx, ticker, transactions); err != nil {
-		return 0, err
+	if lastErr != nil {
+		return 0, lastErr
 	}
 
-	log.Printf("SecuritiesDB insider sync saved ticker=%s transactions=%d", ticker, len(transactions))
-
-	return len(transactions), nil
+	return 0, nil
 }
 
 func insiderTransactionsAreStale(transactions []insiders.Transaction, maxAge time.Duration) bool {
@@ -126,7 +160,7 @@ func loadRecentInsiders(r *http.Request, db *sql.DB, ticker string, limit int) [
 
 	transactions, err := insiderRepo.ListRecentByTicker(r.Context(), ticker, limit)
 	if err != nil {
-		log.Printf("failed to load insider transactions for %s: %v", ticker, err)
+		log.Printf("failed to load insider transactions for %s: %s", ticker, sanitizeLogError(err))
 		return nil
 	}
 
