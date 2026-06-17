@@ -5,20 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 )
 
-type searchResponse struct {
-	Quotes []quoteResult `json:"quotes"`
-}
-
-type quoteResult struct {
-	Symbol    string `json:"symbol"`
-	ShortName string `json:"shortname"`
-	LongName  string `json:"longname"`
-	QuoteType string `json:"quoteType"`
+type secCompanyTicker struct {
+	Ticker string `json:"ticker"`
+	Title  string `json:"title"`
 }
 
 func LookupCompanyName(ctx context.Context, ticker string) (string, error) {
@@ -27,16 +20,13 @@ func LookupCompanyName(ctx context.Context, ticker string) (string, error) {
 		return "", fmt.Errorf("ticker is required")
 	}
 
-	endpoint := "https://query1.finance.yahoo.com/v1/finance/search?q=" +
-		url.QueryEscape(ticker) +
-		"&quotesCount=6&newsCount=0"
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://www.sec.gov/files/company_tickers.json", nil)
 	if err != nil {
 		return ticker, err
 	}
 
-	req.Header.Set("User-Agent", "Mozilla/5.0")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "EarningsIntel/1.0 contact@example.com")
 
 	client := &http.Client{
 		Timeout: 8 * time.Second,
@@ -52,20 +42,19 @@ func LookupCompanyName(ctx context.Context, ticker string) (string, error) {
 		return ticker, fmt.Errorf("lookup failed with status %d", resp.StatusCode)
 	}
 
-	var data searchResponse
+	var data map[string]secCompanyTicker
 	if err := json.NewDecoder(resp.Body).Decode(&data); err != nil {
 		return ticker, err
 	}
 
-	for _, quote := range data.Quotes {
-		if strings.EqualFold(quote.Symbol, ticker) {
-			name := strings.TrimSpace(quote.LongName)
+	for _, company := range data {
+		if strings.EqualFold(company.Ticker, ticker) {
+			name := strings.TrimSpace(company.Title)
 			if name == "" {
-				name = strings.TrimSpace(quote.ShortName)
+				return ticker, nil
 			}
-			if name != "" {
-				return name, nil
-			}
+
+			return name, nil
 		}
 	}
 

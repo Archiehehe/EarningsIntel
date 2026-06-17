@@ -90,7 +90,7 @@ if len(insiderTransactions) > 0 {
 <span>Consensus PT</span>
 if hasAnalystTarget {
 <strong>{ FormatPriceTarget(analystTarget.Consensus) }</strong>
-<small>{ AnalystTargetSubtext(analystTarget) }</small>
+<small class={ AnalystTargetSubtextClass(analystTarget) }>{ AnalystTargetSubtext(analystTarget) }</small>
 } else {
 <strong>n/a</strong>
 }

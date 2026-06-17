@@ -98,6 +98,10 @@ func syncTickerAnalystTarget(
 		return 0, nil
 	}
 
+	if consensus.CurrentPrice <= 0 && consensus.UpsidePercent != 0 && consensus.UpsidePercent > -100 {
+		consensus.CurrentPrice = consensus.Consensus / (1 + consensus.UpsidePercent/100)
+	}
+
 	if consensus.CurrentPrice <= 0 {
 		currentPrice, priceErr := fetchAnalystTargetDenominator(ctx, clients, ticker)
 		if priceErr == nil && currentPrice > 0 {
@@ -124,12 +128,12 @@ func syncTickerAnalystTarget(
 	}
 
 	log.Printf(
-		"analyst target sync saved ticker=%s consensus=%.2f current_price=%.2f upside_percent=%.1f source=%s",
+		"analyst target sync saved ticker=%s source=%s consensus=%.2f current_price=%.2f upside_percent=%.1f",
 		ticker,
+		source,
 		consensus.Consensus,
 		consensus.CurrentPrice,
 		consensus.UpsidePercent,
-		source,
 	)
 
 	return 1, nil
@@ -170,12 +174,6 @@ func fetchAnalystTargetDenominator(ctx context.Context, clients earningsClients,
 	}
 	log.Printf("Alpha Vantage quote provider failed for %s: %v", ticker, err)
 
-	currentPrice, err = marketdata.FetchStooqCurrentPrice(ctx, ticker)
-	if err == nil && currentPrice > 0 {
-		return currentPrice, nil
-	}
-	log.Printf("Stooq quote provider failed for %s: %v", ticker, err)
-
 	currentPrice, err = marketdata.FetchNasdaqCurrentPrice(ctx, ticker)
 	if err == nil && currentPrice > 0 {
 		return currentPrice, nil
@@ -187,6 +185,12 @@ func fetchAnalystTargetDenominator(ctx context.Context, clients earningsClients,
 		return currentPrice, nil
 	}
 	log.Printf("Twelve Data quote provider failed for %s: %v", ticker, err)
+
+	currentPrice, err = marketdata.FetchStooqCurrentPrice(ctx, ticker)
+	if err == nil && currentPrice > 0 {
+		return currentPrice, nil
+	}
+	log.Printf("Stooq quote provider failed for %s: %v", ticker, err)
 
 	return 0, fmt.Errorf("no quote denominator found for %s", ticker)
 }
@@ -241,12 +245,12 @@ func backfillAnalystTargetDenominator(
 	}
 
 	log.Printf(
-		"analyst target sync saved ticker=%s consensus=%.2f current_price=%.2f upside_percent=%.1f source=%s",
+		"analyst target sync saved ticker=%s source=%s consensus=%.2f current_price=%.2f upside_percent=%.1f",
 		ticker,
+		target.Source,
 		target.Consensus,
 		target.CurrentPrice,
 		target.UpsidePercent,
-		target.Source,
 	)
 
 	return 1, nil

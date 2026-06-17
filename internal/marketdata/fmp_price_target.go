@@ -5,8 +5,10 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -127,7 +129,7 @@ func (c *SentiSensePriceTargetClient) FetchConsensus(ctx context.Context, ticker
 		return PriceTargetConsensus{}, err
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	req.Header.Set("X-SentiSense-API-Key", c.apiKey)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -139,20 +141,18 @@ func (c *SentiSensePriceTargetClient) FetchConsensus(ctx context.Context, ticker
 		return PriceTargetConsensus{}, fmt.Errorf("SentiSense analyst consensus request failed: status %d", resp.StatusCode)
 	}
 
-	var payload sentisenseAnalystConsensusResponse
+	var payload any
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return PriceTargetConsensus{}, err
 	}
 
-	target := firstPositiveFloat(
-		payload.Data.PriceTarget.Mean,
-		payload.Data.PriceTarget.Consensus,
-		payload.Data.TargetMean,
-		payload.Data.TargetConsensus,
-		payload.PriceTarget.Mean,
-		payload.PriceTarget.Consensus,
-		payload.TargetMean,
-		payload.TargetConsensus,
+	target := firstPositiveJSONNumber(payload,
+		"targetMean",
+		"targetConsensus",
+		"consensus",
+		"mean",
+		"analystTargetPrice",
+		"priceTarget",
 	)
 
 	if target <= 0 {
@@ -161,46 +161,13 @@ func (c *SentiSensePriceTargetClient) FetchConsensus(ctx context.Context, ticker
 
 	return PriceTargetConsensus{
 		Ticker:        ticker,
-		High:          firstPositiveFloat(payload.Data.PriceTarget.High, payload.Data.TargetHigh, payload.PriceTarget.High, payload.TargetHigh),
-		Low:           firstPositiveFloat(payload.Data.PriceTarget.Low, payload.Data.TargetLow, payload.PriceTarget.Low, payload.TargetLow),
+		High:          firstPositiveJSONNumber(payload, "targetHigh", "high"),
+		Low:           firstPositiveJSONNumber(payload, "targetLow", "low"),
 		Consensus:     target,
-		Median:        firstPositiveFloat(payload.Data.PriceTarget.Median, payload.Data.TargetMedian, payload.PriceTarget.Median, payload.TargetMedian, target),
-		CurrentPrice:  firstPositiveFloat(payload.Data.PriceTarget.CurrentPrice, payload.Data.CurrentPrice, payload.PriceTarget.CurrentPrice, payload.CurrentPrice),
-		UpsidePercent: firstPositiveFloat(payload.Data.PriceTarget.UpsidePercent, payload.Data.UpsidePercent, payload.PriceTarget.UpsidePercent, payload.UpsidePercent),
+		Median:        firstPositiveJSONNumber(payload, "targetMedian", "median", "targetMean", "targetConsensus", "consensus", "mean"),
+		CurrentPrice:  firstPositiveJSONNumber(payload, "currentPrice", "previousClose"),
+		UpsidePercent: firstJSONNumber(payload, "upsidePercent", "upsideToCurrent"),
 	}, nil
-}
-
-type sentisenseAnalystConsensusResponse struct {
-	Data            sentisenseAnalystConsensusData `json:"data"`
-	PriceTarget     sentisensePriceTarget          `json:"price_target"`
-	TargetHigh      float64                        `json:"target_high"`
-	TargetLow       float64                        `json:"target_low"`
-	TargetMean      float64                        `json:"target_mean"`
-	TargetMedian    float64                        `json:"target_median"`
-	CurrentPrice    float64                        `json:"current_price"`
-	UpsidePercent   float64                        `json:"upside_percent"`
-	TargetConsensus float64                        `json:"target_consensus"`
-}
-
-type sentisenseAnalystConsensusData struct {
-	PriceTarget     sentisensePriceTarget `json:"price_target"`
-	TargetHigh      float64               `json:"target_high"`
-	TargetLow       float64               `json:"target_low"`
-	TargetMean      float64               `json:"target_mean"`
-	TargetMedian    float64               `json:"target_median"`
-	CurrentPrice    float64               `json:"current_price"`
-	UpsidePercent   float64               `json:"upside_percent"`
-	TargetConsensus float64               `json:"target_consensus"`
-}
-
-type sentisensePriceTarget struct {
-	High          float64 `json:"high"`
-	Low           float64 `json:"low"`
-	Mean          float64 `json:"mean"`
-	Median        float64 `json:"median"`
-	CurrentPrice  float64 `json:"current_price"`
-	UpsidePercent float64 `json:"upside_percent"`
-	Consensus     float64 `json:"consensus"`
 }
 
 func firstPositiveFloat(values ...float64) float64 {
@@ -211,6 +178,94 @@ func firstPositiveFloat(values ...float64) float64 {
 	}
 
 	return 0
+}
+
+func firstPositiveJSONNumber(payload any, keys ...string) float64 {
+	value, ok := findJSONNumber(payload, true, keys...)
+	if !ok {
+		return 0
+	}
+
+	return value
+}
+
+func firstJSONNumber(payload any, keys ...string) float64 {
+	value, ok := findJSONNumber(payload, false, keys...)
+	if !ok {
+		return 0
+	}
+
+	return value
+}
+
+func findJSONNumber(payload any, positiveOnly bool, keys ...string) (float64, bool) {
+	wanted := map[string]bool{}
+	for _, key := range keys {
+		wanted[normalizeJSONKey(key)] = true
+	}
+
+	values := collectJSONNumbers(payload, wanted)
+	for _, value := range values {
+		if positiveOnly && value <= 0 {
+			continue
+		}
+		if !positiveOnly && value == 0 {
+			continue
+		}
+
+		return value, true
+	}
+
+	return 0, false
+}
+
+func collectJSONNumbers(payload any, wanted map[string]bool) []float64 {
+	values := []float64{}
+
+	switch typed := payload.(type) {
+	case map[string]any:
+		for key, value := range typed {
+			normalized := normalizeJSONKey(key)
+			if wanted[normalized] {
+				if parsed, ok := jsonNumberValue(value); ok {
+					values = append(values, parsed)
+				}
+			}
+		}
+		for _, value := range typed {
+			values = append(values, collectJSONNumbers(value, wanted)...)
+		}
+	case []any:
+		for _, value := range typed {
+			values = append(values, collectJSONNumbers(value, wanted)...)
+		}
+	}
+
+	return values
+}
+
+func jsonNumberValue(value any) (float64, bool) {
+	switch typed := value.(type) {
+	case float64:
+		return typed, true
+	case string:
+		parsed, err := parseFlexibleFloat(typed)
+		return parsed, err == nil
+	case json.Number:
+		parsed, err := typed.Float64()
+		return parsed, err == nil
+	default:
+		return 0, false
+	}
+}
+
+func normalizeJSONKey(key string) string {
+	key = strings.ToLower(strings.TrimSpace(key))
+	key = strings.ReplaceAll(key, "_", "")
+	key = strings.ReplaceAll(key, "-", "")
+	key = strings.ReplaceAll(key, " ", "")
+
+	return key
 }
 
 type FinnhubPriceTargetClient struct {
@@ -357,8 +412,7 @@ func parseFlexibleFloat(value string) (float64, error) {
 		return 0, fmt.Errorf("empty numeric value")
 	}
 
-	var parsed float64
-	_, err := fmt.Sscanf(value, "%f", &parsed)
+	parsed, err := strconv.ParseFloat(value, 64)
 	if err != nil {
 		return 0, err
 	}
@@ -451,7 +505,18 @@ func FetchStooqCurrentPrice(ctx context.Context, ticker string) (float64, error)
 		return 0, fmt.Errorf("Stooq quote request failed: status %d", resp.StatusCode)
 	}
 
-	records, err := csv.NewReader(resp.Body).ReadAll()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, err
+	}
+
+	contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+	trimmedBody := strings.TrimSpace(string(body))
+	if strings.Contains(contentType, "html") || strings.HasPrefix(trimmedBody, "<") || strings.Contains(strings.ToLower(trimmedBody), "<html") {
+		return 0, fmt.Errorf("Stooq returned non-CSV response for %s", ticker)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(trimmedBody)).ReadAll()
 	if err != nil {
 		return 0, err
 	}

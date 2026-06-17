@@ -289,3 +289,15 @@ func AnalystTargetSubtext(target analyst.PriceTarget) string {
 
 	return "upside n/a"
 }
+
+func AnalystTargetSubtextClass(target analyst.PriceTarget) string {
+	if target.UpsidePercent > 0 {
+		return "reaction-positive"
+	}
+
+	if target.UpsidePercent < 0 {
+		return "reaction-negative"
+	}
+
+	return "reaction-neutral"
+}

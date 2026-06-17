@@ -3,6 +3,7 @@ package analyst
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 )
 
@@ -30,7 +31,7 @@ func NewRepository(db *sql.DB) *Repository {
 }
 
 func (r *Repository) EnsureSchema(ctx context.Context) error {
-	_, err := r.db.ExecContext(ctx, `
+	if _, err := r.db.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS analyst_price_targets (
 			ticker TEXT PRIMARY KEY,
 			consensus REAL NOT NULL DEFAULT 0,
@@ -39,9 +40,67 @@ func (r *Repository) EnsureSchema(ctx context.Context) error {
 			source TEXT NOT NULL DEFAULT '',
 			updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 		);
-	`)
+	`); err != nil {
+		return err
+	}
 
-	return err
+	columns := map[string]string{
+		"consensus":      "REAL NOT NULL DEFAULT 0",
+		"current_price":  "REAL NOT NULL DEFAULT 0",
+		"upside_percent": "REAL NOT NULL DEFAULT 0",
+		"source":         "TEXT NOT NULL DEFAULT ''",
+		"updated_at":     "TEXT NOT NULL DEFAULT ''",
+	}
+
+	for column, definition := range columns {
+		exists, err := r.columnExists(ctx, "analyst_price_targets", column)
+		if err != nil {
+			return err
+		}
+		if exists {
+			continue
+		}
+
+		if _, err := r.db.ExecContext(ctx, fmt.Sprintf(
+			"ALTER TABLE analyst_price_targets ADD COLUMN %s %s",
+			column,
+			definition,
+		)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (r *Repository) columnExists(ctx context.Context, table string, column string) (bool, error) {
+	rows, err := r.db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var cid int
+		var name string
+		var dataType string
+		var notNull int
+		var defaultValue sql.NullString
+		var primaryKey int
+
+		if err := rows.Scan(&cid, &name, &dataType, &notNull, &defaultValue, &primaryKey); err != nil {
+			return false, err
+		}
+		if strings.EqualFold(name, column) {
+			return true, nil
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+
+	return false, nil
 }
 
 func (r *Repository) Upsert(ctx context.Context, target PriceTarget) error {
