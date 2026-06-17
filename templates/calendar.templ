@@ -116,7 +116,7 @@ for _, event := range events {
 <td>{ event.EventDate }</td>
 <td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
 <td class="company-cell" title={ event.CompanyName }>{ event.CompanyName }</td>
-<td>{ FiscalQuarterLabel(event.Ticker, event.Quarter) }</td>
+<td>{ FiscalQuarterLabelForEvent(event.Ticker, event.Quarter, event.EventDate) }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 </tr>
 }
@@ -147,7 +147,7 @@ for _, event := range events {
 <td>{ event.EventDate }</td>
 <td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
 <td class="company-cell" title={ event.CompanyName }>{ event.CompanyName }</td>
-<td>{ FiscalQuarterLabel(event.Ticker, event.Quarter) }</td>
+<td>{ FiscalQuarterLabelForEvent(event.Ticker, event.Quarter, event.EventDate) }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSActual, event.Notes, "actual") }</td>
 <td class={ "numeric-cell " + ReactionClass(event.Reaction1DPct) }>{ DisplayValue(event.Reaction1DPct) }</td>
@@ -159,3 +159,4 @@ for _, event := range events {
 </table>
 </div>
 }
+

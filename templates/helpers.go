@@ -93,8 +93,26 @@ func FiscalQuarterLabel(ticker string, value string) string {
 	return fmt.Sprintf("Q%d FY%d", quarter, fiscalYear)
 }
 
+func FiscalQuarterLabelForEvent(ticker string, value string, eventDate string) string {
+	label := FiscalQuarterLabel(ticker, value)
+	if !isMissingValue(label) {
+		return label
+	}
+
+	reportDate, err := time.Parse("2006-01-02", strings.TrimSpace(eventDate))
+	if err != nil {
+		return "n/a"
+	}
+
+	quarterStartMonth := time.Month(((int(reportDate.Month())-1)/3)*3 + 1)
+	periodEnd := time.Date(reportDate.Year(), quarterStartMonth, 1, 0, 0, 0, 0, reportDate.Location()).AddDate(0, 0, -1)
+
+	return FiscalQuarterLabel(ticker, periodEnd.Format("2006-01-02"))
+}
 func fiscalYearEndMonth(ticker string) time.Month {
 	switch strings.ToUpper(strings.TrimSpace(ticker)) {
+	case "BABA":
+		return time.March
 	case "AAPL":
 		return time.September
 	case "NVDA", "CRWD", "SNOW":

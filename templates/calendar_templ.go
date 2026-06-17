@@ -191,9 +191,9 @@ func upcomingEventTable(events []earnings.PortfolioEvent) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var10 string
-			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(FiscalQuarterLabel(event.Ticker, event.Quarter))
+			templ_7745c5c3_Var10, templ_7745c5c3_Err = templ.JoinStringErrs(FiscalQuarterLabelForEvent(event.Ticker, event.Quarter, event.EventDate))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/calendar.templ`, Line: 119, Col: 53}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/calendar.templ`, Line: 119, Col: 78}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var10))
 			if templ_7745c5c3_Err != nil {
@@ -321,9 +321,9 @@ func pastEventTable(events []earnings.PortfolioEvent) templ.Component {
 				return templ_7745c5c3_Err
 			}
 			var templ_7745c5c3_Var18 string
-			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(FiscalQuarterLabel(event.Ticker, event.Quarter))
+			templ_7745c5c3_Var18, templ_7745c5c3_Err = templ.JoinStringErrs(FiscalQuarterLabelForEvent(event.Ticker, event.Quarter, event.EventDate))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/calendar.templ`, Line: 150, Col: 53}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/calendar.templ`, Line: 150, Col: 78}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var18))
 			if templ_7745c5c3_Err != nil {

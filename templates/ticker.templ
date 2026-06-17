@@ -317,7 +317,7 @@ if isUpcoming {
 </a>
 </td>
 }
-<td>{ FiscalQuarterLabel(ticker, event.Quarter) }</td>
+<td>{ FiscalQuarterLabelForEvent(ticker, event.Quarter, event.EventDate) }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 if !isUpcoming {
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSActual, event.Notes, "actual") }</td>
@@ -331,6 +331,7 @@ if !isUpcoming {
 </table>
 </div>
 }
+
 
 
 
