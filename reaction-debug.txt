@@ -1,0 +1,149 @@
+
+--- syncTickerEarnings block ---
+(
+	r *http.Request,
+	cfg config.Config,
+	clients earningsClients,
+	earningsRepo *earnings.Repository,
+	ticker string,
+) string {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	events, err := earningsRepo.ListByTicker(r.Context(), ticker)
+	if err != nil {
+		log.Printf("failed to load existing earnings events for %s", ticker)
+		events = []earnings.Event{}
+	}
+	hadCalendarEvents := false
+
+	if cfg.FMPAPIKey != "" {
+		fmpEvents, err := clients.fmp.FetchEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("FMP earnings sync failed for %s", ticker)
+		} else {
+			events = appendUniqueEvents(events, fmpEvents)
+			log.Printf("FMP earnings sync returned %d events for %s", len(fmpEvents), ticker)
+		}
+	}
+
+	if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+		alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("Alpha Vantage earnings sync failed for %s", ticker)
+		} else {
+			events = appendUniqueEvents(events, alphaEvents)
+			log.Printf("Alpha Vantage earnings sync returned %d events for %s", len(alphaEvents), ticker)
+		}
+	}
+
+	if cfg.FinnhubAPIKey != "" {
+		now := time.Now()
+		from := now.AddDate(0, -2, 0).Format("2006-01-02")
+		to := now.AddDate(0, 6, 0).Format("2006-01-02")
+
+		finnhubEvents, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
+		if err != nil {
+			log.Printf("Finnhub calendar sync failed for %s", ticker)
+		} else {
+			var filtered []earnings.Event
+			for _, event := range finnhubEvents {
+				if strings.EqualFold(event.Ticker, ticker) {
+					filtered = append(filtered, event)
+				}
+			}
+
+			before := len(events)
+			events = appendUniqueEvents(events, filtered)
+			hadCalendarEvents = len(events) > before
+			log.Printf("Finnhub calendar sync returned %d events for %s", len(filtered), ticker)
+		}
+	}
+
+	if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+		alphaCalendarEvents, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("Alpha Vantage calendar sync failed for %s", ticker)
+		} else {
+			before := len(events)
+			events = appendUniqueEvents(events, alphaCalendarEvents)
+			hadCalendarEvents = len(events) > before
+			log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(alphaCalendarEvents), ticker)
+		}
+	}
+
+	if len(events) == 0 && cfg.FMPAPIKey != "" {
+		fmpCalendarEvents, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), ticker)
+		if err != nil {
+			log.Printf("FMP calendar sync failed for %s", ticker)
+		} else {
+			before := len(events)
+			events = appendUniqueEvents(events, fmpCalendarEvents)
+			hadCalendarEvents = len(events) > before
+			log.Printf("FMP calendar sync returned %d events for %s", len(fmpCalendarEvents), ticker)
+		}
+	}
+
+	if len(events) == 0 {
+		return "error"
+	}
+
+	reactionsCalculated := false
+
+	if cfg.TwelveDataAPIKey != "" {
+		points, err := clients.prices.FetchDailyPrices(r.Context(), ticker)
+		if err != nil {
+			log.Printf("Twelve Data price sync failed for %s", ticker)
+		} else {
+			for i := range events {
+				reactions := marketdata.CalculateReactions(points, events[i].EventDate)
+				events[i].Reaction1DPct = reactions.OneDay
+				events[i].Reaction3DPct = reactions.ThreeDay
+				events[i].Reaction1WPct = reactions.OneWeek
+				events[i].ReactionPct = reactions.OneDay
+			}
+
+			reactionsCalculated = true
+			log.Printf("calculated price reactions for %d earnings events for %s", len(events), ticker)
+		}
+	}
+
+	if !reactionsCalculated {
+		fillMissingReactions(events)
+	}
+
+	if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
+		log.Printf("saving earnings events failed for %s", ticker)
+		return "error"
+	}
+
+	if reactionsCalculated {
+		return "success"
+	}
+
+	if hadCalendarEvents {
+		return "calendar_success"
+	}
+
+	return "success_no_reactions"
+}
+
+
+
+--- fillMissingReactions block ---
+(events []earnings.Event) {
+	for i := range events {
+		if strings.TrimSpace(events[i].ReactionPct) == "" {
+			events[i].ReactionPct = "n/a"
+		}
+		if strings.TrimSpace(events[i].Reaction1DPct) == "" {
+			events[i].Reaction1DPct = "n/a"
+		}
+		if strings.TrimSpace(events[i].Reaction3DPct) == "" {
+			events[i].Reaction3DPct = "n/a"
+		}
+		if strings.TrimSpace(events[i].Reaction1WPct) == "" {
+			events[i].Reaction1WPct = "n/a"
+		}
+	}
+}
+
+

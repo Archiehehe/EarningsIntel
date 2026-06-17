@@ -1,0 +1,86 @@
+
+--- ticker.templ signatures / source column ---
+
+templates\ticker.templ:5:templ TickerPage(ticker string, events []earnings.Event, syncMessage string) {
+templates\ticker.templ:20:<li><div class="brand-stack"><strong class="brand">Earnings Intel</strong><span>Portfolio 
+earnings intelligence</span></div></li>
+templates\ticker.templ:29:if syncMessage != "" {
+templates\ticker.templ:31:{ syncMessage }
+templates\ticker.templ:62:<form method="post" action={ "/ticker/" + ticker + "/earnings/sync" }>
+templates\ticker.templ:63:<button type="submit">Sync earnings</button>
+templates\ticker.templ:69:No earnings events synced yet. Click Sync earnings after connecting provider keys.
+templates\ticker.templ:83:<th>Source</th>
+
+
+
+
+--- main.go sync functions ---
+
+cmd\web\main.go:23:	fmpCalendar     *marketdata.FMPEarningsCalendarClient
+cmd\web\main.go:25:	alphaCalendar   *marketdata.AlphaVantageCalendarClient
+cmd\web\main.go:26:	finnhubCalendar *marketdata.FinnhubCalendarClient
+cmd\web\main.go:44:		fmpCalendar:     marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey),
+cmd\web\main.go:46:		alphaCalendar:   marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey),
+cmd\web\main.go:47:		finnhubCalendar: marketdata.NewFinnhubCalendarClient(cfg.FinnhubAPIKey),
+cmd\web\main.go:74:			bulkMessage = fmt.Sprintf("Calendar refresh finished: %s tickers updated.", 
+r.URL.Query().Get("calendar"))
+cmd\web\main.go:76:			bulkMessage = "No calendar provider key found. Add FINNHUB_API_KEY or ALPHA_VANTAGE_API_KEY to 
+.env."
+cmd\web\main.go:84:	r.Get("/calendar", func(w http.ResponseWriter, r *http.Request) {
+cmd\web\main.go:103:		templates.PortfolioCalendarPage(pastEvents, upcomingEvents).Render(r.Context(), w)
+cmd\web\main.go:175:		calendarUpdated := syncPortfolioEarningsCalendar(r, cfg, clients, earningsRepo, items)
+cmd\web\main.go:177:		log.Printf("portfolio calendar refresh completed: updated_tickers=%d", calendarUpdated)
+cmd\web\main.go:182:			fmt.Sprintf("/portfolio?bulk=done&calendar=%d", calendarUpdated),
+cmd\web\main.go:195:		events, err := earningsRepo.ListByTicker(r.Context(), ticker)
+cmd\web\main.go:207:		case "calendar_success":
+cmd\web\main.go:208:			syncMessage = "Earnings calendar event synced."
+cmd\web\main.go:212:			syncMessage = "No earnings history or calendar events were found across providers."
+cmd\web\main.go:243:func syncTickerEarnings(
+cmd\web\main.go:253:	hadCalendarEvents := false
+cmd\web\main.go:256:		fmpEvents, err := clients.fmp.FetchEarnings(r.Context(), ticker)
+cmd\web\main.go:260:			events = appendUniqueEvents(events, fmpEvents)
+cmd\web\main.go:266:		alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), ticker)
+cmd\web\main.go:270:			events = appendUniqueEvents(events, alphaEvents)
+cmd\web\main.go:280:		finnhubEvents, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
+cmd\web\main.go:282:			log.Printf("Finnhub calendar sync failed for %s", ticker)
+cmd\web\main.go:292:			events = appendUniqueEvents(events, filtered)
+cmd\web\main.go:293:			hadCalendarEvents = len(events) > before
+cmd\web\main.go:294:			log.Printf("Finnhub calendar sync returned %d events for %s", len(filtered), ticker)
+cmd\web\main.go:299:		alphaCalendarEvents, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), ticker)
+cmd\web\main.go:301:			log.Printf("Alpha Vantage calendar sync failed for %s", ticker)
+cmd\web\main.go:304:			events = appendUniqueEvents(events, alphaCalendarEvents)
+cmd\web\main.go:305:			hadCalendarEvents = len(events) > before
+cmd\web\main.go:306:			log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(alphaCalendarEvents), 
+ticker)
+cmd\web\main.go:311:		fmpCalendarEvents, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), ticker)
+cmd\web\main.go:313:			log.Printf("FMP calendar sync failed for %s", ticker)
+cmd\web\main.go:316:			events = appendUniqueEvents(events, fmpCalendarEvents)
+cmd\web\main.go:317:			hadCalendarEvents = len(events) > before
+cmd\web\main.go:318:			log.Printf("FMP calendar sync returned %d events for %s", len(fmpCalendarEvents), ticker)
+cmd\web\main.go:347:		fillMissingReactions(events)
+cmd\web\main.go:350:	if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
+cmd\web\main.go:359:	if hadCalendarEvents {
+cmd\web\main.go:360:		return "calendar_success"
+cmd\web\main.go:366:func syncPortfolioEarningsCalendar(
+cmd\web\main.go:377:	var calendarEvents []earnings.Event
+cmd\web\main.go:381:		calendarEvents, err = clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
+cmd\web\main.go:383:			log.Printf("Finnhub bulk calendar sync failed")
+cmd\web\main.go:384:			calendarEvents = nil
+cmd\web\main.go:386:			log.Printf("Finnhub bulk calendar returned %d events", len(calendarEvents))
+cmd\web\main.go:390:	if len(calendarEvents) == 0 && cfg.AlphaVantageAPIKey != "" {
+cmd\web\main.go:391:		calendarEvents, err = clients.alphaCalendar.FetchUpcomingCalendar(r.Context(), "6month")
+cmd\web\main.go:393:			log.Printf("Alpha Vantage bulk calendar sync failed")
+cmd\web\main.go:394:			calendarEvents = nil
+cmd\web\main.go:396:			log.Printf("Alpha Vantage bulk calendar returned %d events", len(calendarEvents))
+cmd\web\main.go:400:	if len(calendarEvents) == 0 {
+cmd\web\main.go:411:	for _, event := range calendarEvents {
+cmd\web\main.go:424:		existingEvents, err := earningsRepo.ListByTicker(r.Context(), ticker)
+cmd\web\main.go:430:		mergedEvents := appendUniqueEvents(existingEvents, newEvents)
+cmd\web\main.go:431:		fillMissingReactions(mergedEvents)
+cmd\web\main.go:433:		if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, mergedEvents); err != nil {
+cmd\web\main.go:434:			log.Printf("failed to save calendar events for %s", ticker)
+cmd\web\main.go:444:func fillMissingReactions(events []earnings.Event) {
+cmd\web\main.go:461:func appendUniqueEvents(existing []earnings.Event, incoming []earnings.Event) []earnings.Event {
+
+
+

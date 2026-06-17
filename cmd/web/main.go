@@ -248,8 +248,11 @@ func syncTickerEarnings(
 	ticker string,
 ) string {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
-
-	var events []earnings.Event
+	events, err := earningsRepo.ListByTicker(r.Context(), ticker)
+	if err != nil {
+		log.Printf("failed to load existing earnings events for %s", ticker)
+		events = []earnings.Event{}
+	}
 	hadCalendarEvents := false
 
 	if cfg.FMPAPIKey != "" {
@@ -262,7 +265,7 @@ func syncTickerEarnings(
 		}
 	}
 
-	if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+	if !hasReportedEarningsEvents(events) && cfg.AlphaVantageAPIKey != "" {
 		alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), ticker)
 		if err != nil {
 			log.Printf("Alpha Vantage earnings sync failed for %s", ticker)
@@ -295,7 +298,7 @@ func syncTickerEarnings(
 		}
 	}
 
-	if len(events) == 0 && cfg.AlphaVantageAPIKey != "" {
+	if !hasReportedEarningsEvents(events) && cfg.AlphaVantageAPIKey != "" {
 		alphaCalendarEvents, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), ticker)
 		if err != nil {
 			log.Printf("Alpha Vantage calendar sync failed for %s", ticker)
@@ -318,6 +321,8 @@ func syncTickerEarnings(
 			log.Printf("FMP calendar sync returned %d events for %s", len(fmpCalendarEvents), ticker)
 		}
 	}
+
+	events = removeEventsByNote(events, "finnhub earnings history")
 
 	if len(events) == 0 {
 		return "error"
@@ -346,6 +351,8 @@ func syncTickerEarnings(
 	if !reactionsCalculated {
 		fillMissingReactions(events)
 	}
+
+	events = removeEventsByNote(events, "finnhub earnings history")
 
 	if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
 		log.Printf("saving earnings events failed for %s", ticker)
@@ -439,6 +446,45 @@ func syncPortfolioEarningsCalendar(
 	}
 
 	return updatedTickers
+}
+
+func removeEventsByNote(events []earnings.Event, noteFragment string) []earnings.Event {
+	noteFragment = strings.ToLower(strings.TrimSpace(noteFragment))
+	if noteFragment == "" {
+		return events
+	}
+
+	filtered := make([]earnings.Event, 0, len(events))
+	for _, event := range events {
+		if strings.Contains(strings.ToLower(event.Notes), noteFragment) {
+			continue
+		}
+
+		filtered = append(filtered, event)
+	}
+
+	return filtered
+}
+func hasReportedEarningsEvents(events []earnings.Event) bool {
+	today := time.Now().Truncate(24 * time.Hour)
+
+	for _, event := range events {
+		if strings.Contains(strings.ToLower(event.Notes), "finnhub earnings history") {
+			continue
+		}
+
+		eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(event.EventDate))
+		if err == nil && eventDate.After(today) {
+			continue
+		}
+
+		actual := strings.ToLower(strings.TrimSpace(event.EPSActual))
+		if actual != "" && actual != "n/a" && actual != "pending" {
+			return true
+		}
+	}
+
+	return false
 }
 
 func fillMissingReactions(events []earnings.Event) {

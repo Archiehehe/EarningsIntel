@@ -27,7 +27,12 @@ templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <main class="container">
 <nav class="app-nav">
 <ul>
-<li><div class="brand-stack"><strong class="brand">Earnings Intel</strong><span>Portfolio earnings intelligence</span></div></li>
+<li>
+<div class="brand-stack">
+<strong class="brand">Earnings Intel</strong>
+<span>Earnings, insider activity & catalyst intelligence</span>
+</div>
+</li>
 </ul>
 <ul>
 <li><a class="nav-link" href="/">Home</a></li>
@@ -47,64 +52,99 @@ if title == "Home" {
 <div class="kicker">Earnings Intel</div>
 <h1>Portfolio earnings intelligence, without the spreadsheet chaos.</h1>
 <p>
-Monitor upcoming earnings dates, recent earnings reactions, and ticker-level catalyst history
-from one clean dashboard.
+Track upcoming earnings, post-earnings reactions, insider activity, and catalyst signals
+across your portfolio from one clean dashboard.
 </p>
 
 <div class="home-actions">
 <a href="/calendar" role="button">Open earnings calendar</a>
-<a href="/portfolio" role="button" class="secondary">Manage watchlist</a>
+<a href="/portfolio" role="button" class="secondary">Manage portfolio</a>
 </div>
 </section>
 
-<section class="home-grid">
-<div class="panel">
+<section class="home-grid feature-grid">
+<div class="panel feature-card">
+<div class="kicker">Portfolio</div>
+<h3>Bulk portfolio input</h3>
+<p>Paste dozens of tickers at once, resolve company names, and manage tracked positions.</p>
+<a href="/portfolio" class="nav-link">Manage portfolio ?</a>
+</div>
+
+<div class="panel feature-card">
 <div class="kicker">Calendar</div>
 <h3>Upcoming earnings</h3>
-<p>See estimated earnings dates for your tracked positions, sorted by nearest event.</p>
+<p>See estimated earnings dates for portfolio companies, sorted by nearest event.</p>
 <a href="/calendar" class="nav-link">View calendar ?</a>
 </div>
 
-<div class="panel">
+<div class="panel feature-card">
 <div class="kicker">Reactions</div>
 <h3>Post-earnings moves</h3>
-<p>Review 1D, 3D, and 1W reactions after reported earnings where price data is available.</p>
+<p>Review 1D, 3D, and 1W stock reactions after reported earnings.</p>
 <a href="/calendar" class="nav-link">Review reactions ?</a>
 </div>
 
-<div class="panel">
-<div class="kicker">Portfolio</div>
-<h3>Bulk portfolio input</h3>
-<p>Paste dozens of tickers at once, resolve company names, and refresh portfolio earnings data.</p>
-<a href="/portfolio" class="nav-link">Edit watchlist ?</a>
+<div class="panel feature-card">
+<div class="kicker">Ticker Research</div>
+<h3>Company drilldowns</h3>
+<p>Open any ticker to view earnings history, estimates, actuals, and reaction windows.</p>
+<a href="/portfolio" class="nav-link">Pick a ticker ?</a>
+</div>
+
+<div class="panel feature-card">
+<div class="kicker">Insiders</div>
+<h3>Insider activity</h3>
+<p>Track insider buying and selling patterns around earnings, drawdowns, and catalysts.</p>
+<span class="feature-status live-status">Planned</span>
+</div>
+
+<div class="panel feature-card">
+<div class="kicker">Signals</div>
+<h3>Catalyst scoring</h3>
+<p>Rank setups using earnings surprise, reaction strength, insider activity, and momentum.</p>
+<span class="feature-status live-status">Planned</span>
+</div>
+
+<div class="panel feature-card">
+<div class="kicker">Filings</div>
+<h3>SEC filing monitor</h3>
+<p>Surface new filings, ownership changes, and company disclosures for tracked positions.</p>
+<span class="feature-status live-status">Planned</span>
+</div>
+
+<div class="panel feature-card">
+<div class="kicker">Alerts</div>
+<h3>Catalyst alerts</h3>
+<p>Flag upcoming earnings, unusual insider activity, and important post-event moves.</p>
+<span class="feature-status live-status">Planned</span>
 </div>
 </section>
-} else if title == "Portfolio" {
+} else if title == "Portfolio" || title == "Watchlist" {
 <section>
 <div class="panel">
 <div class="kicker">Portfolio</div>
-<h1>Tracked tickers</h1>
+<h1>Portfolio positions</h1>
 <p>Paste one ticker, many tickers, or a whole portfolio list separated by spaces, commas, or new lines.</p>
 </div>
 
 <div class="watchlist-grid">
 <div class="panel">
-<h3>Add tickers</h3>
+<h3>Add positions</h3>
 <form method="post" action="/portfolio" data-loading-form data-loading-text="Adding tickers and resolving names...">
 <label for="tickers">Tickers</label>
 <textarea id="tickers" name="tickers" placeholder="AAPL MSFT NVDA AMZN GOOGL META TSLA" rows="7" required></textarea>
-<button type="submit">Add tickers</button>
+<button type="submit">Add to portfolio</button>
 </form>
 
 if len(items) > 0 {
 <hr/>
 
-<form method="post" action="/portfolio/earnings/sync-all" data-loading-form data-loading-text="Refreshing calendar..." onsubmit="return confirm('Refresh earnings calendar for all tracked tickers?');">
+<form method="post" action="/portfolio/earnings/sync-all" data-loading-form data-loading-text="Refreshing calendar..." onsubmit="return confirm('Refresh earnings calendar for all portfolio positions?');">
 <button type="submit">Refresh earnings calendar</button>
 </form>
 
-<form method="post" action="/portfolio/clear" onsubmit="return confirm('Clear the entire portfolio?');">
-<button type="submit" class="secondary danger-button">Clear all tickers</button>
+<form method="post" action="/portfolio/clear" onsubmit="return confirm('Clear the entire portfolio list?');">
+<button type="submit" class="secondary danger-button">Clear portfolio</button>
 </form>
 }
 </div>
@@ -112,14 +152,14 @@ if len(items) > 0 {
 <div class="panel">
 <div class="panel-header compact-header">
 <div>
-<h3>Companies</h3>
-<p>{ fmt.Sprint(len(items)) } tickers tracked</p>
+<h3>Portfolio companies</h3>
+<p>{ fmt.Sprint(len(items)) } positions tracked</p>
 </div>
 </div>
 
 if len(items) == 0 {
 <div class="empty-state">
-No tickers tracked yet. Add your first company from the form.
+No positions tracked yet. Add your first ticker from the form.
 </div>
 } else {
 <div class="table-wrap watchlist-table-scroll">
@@ -176,8 +216,3 @@ button.textContent = form.getAttribute("data-loading-text") || "Working...";
 </body>
 </html>
 }
-
-
-
-
-
