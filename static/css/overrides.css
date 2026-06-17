@@ -454,3 +454,23 @@ a.event-status:hover {
 color: #7ed7ff !important;
 border-color: rgba(126, 215, 255, 0.72) !important;
 }
+
+.ticker-sync-actions {
+display: grid;
+grid-template-columns: repeat(3, minmax(0, 1fr));
+gap: 0.75rem;
+margin-top: 1rem;
+}
+
+.ticker-sync-actions form {
+margin: 0;
+}
+
+.ticker-sync-actions button {
+width: 100%;
+margin: 0;
+}
+
+.ticker-sync-actions {
+display: none !important;
+}

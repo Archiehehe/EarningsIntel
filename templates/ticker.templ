@@ -17,12 +17,16 @@ templ TickerPage(ticker string, events []earnings.Event, syncMessage string) {
 <div id="loadingOverlay" class="loading-overlay" hidden>
 <div class="loading-card">
 <div class="spinner"></div>
-<h3>Syncing ticker...</h3>
-<p>Fetching earnings, calendar dates, and price reactions.</p>
+<h3 id="loadingTitle">Refreshing ticker...</h3>
+<p id="loadingText">Updating calendar, history, and price reactions.</p>
 </div>
 </div>
 
 <main class="ticker-container" id="tickerPage" data-symbol={ ticker }>
+<form id="syncCalendarForm" method="post" action={ "/ticker/" + ticker + "/earnings/sync-calendar" } hidden></form>
+<form id="syncHistoryForm" method="post" action={ "/ticker/" + ticker + "/earnings/sync-history" } hidden></form>
+<form id="syncReactionsForm" method="post" action={ "/ticker/" + ticker + "/earnings/sync-reactions" } hidden></form>
+
 <nav class="app-nav">
 <ul>
 <li>
@@ -50,9 +54,6 @@ if syncMessage != "" {
 <div class="kicker">Ticker Detail</div>
 <div class="ticker-title-row">
 <h1>{ ticker }</h1>
-<form method="post" action={ "/ticker/" + ticker + "/earnings/sync" } data-loading-form data-loading-text="Syncing ticker...">
-<button type="submit">Sync this ticker</button>
-</form>
 </div>
 
 <p>Earnings, estimated upcoming events, and post-event reaction windows.</p>
@@ -81,10 +82,12 @@ if syncMessage != "" {
 <span>Signal</span>
 <strong>Pending</strong>
 </div>
+if LatestEPSLabel(events) != "" {
 <div class="metric-mini-card">
-<span>Sync Mode</span>
-<strong>Single ticker</strong>
+<span>Latest EPS</span>
+<strong class={ LatestEPSClass(events) }>{ LatestEPSLabel(events) }</strong>
 </div>
+}
 </div>
 </div>
 
@@ -124,7 +127,7 @@ if len(UpcomingEvents(events)) == 0 {
 
 if len(ReportedEvents(events)) == 0 {
 <div class="empty-state">
-No reported earnings found yet. Sync history depends on FMP/Alpha availability and provider limits.
+No reported earnings found yet. History depends on FMP/Alpha availability and provider limits.
 </div>
 } else {
 @tickerEarningsTable(ticker, ReportedEvents(events), false)
@@ -158,26 +161,77 @@ save_image: false,
 container_id: "tradingviewChart"
 });
 }
-})();
 
-document.addEventListener("submit", function(event) {
-var form = event.target;
+var params = new URLSearchParams(window.location.search);
+var sync = params.get("sync");
 
-if (!form.matches("[data-loading-form]")) {
+function showLoading(title, text) {
+var overlay = document.getElementById("loadingOverlay");
+var loadingTitle = document.getElementById("loadingTitle");
+var loadingText = document.getElementById("loadingText");
+
+if (loadingTitle) loadingTitle.textContent = title;
+if (loadingText) loadingText.textContent = text;
+if (overlay) overlay.hidden = false;
+}
+
+function submitHiddenForm(formId, title, text) {
+var form = document.getElementById(formId);
+if (!form) return;
+
+showLoading(title, text);
+
+window.setTimeout(function () {
+form.submit();
+}, 250);
+}
+
+function finishAutoSync() {
+if (window.history && window.history.replaceState) {
+window.history.replaceState(null, "", window.location.pathname);
+}
+}
+
+if (!sync) {
+submitHiddenForm(
+"syncCalendarForm",
+"Refreshing calendar...",
+"Checking the latest upcoming earnings event."
+);
 return;
 }
 
-var overlay = document.getElementById("loadingOverlay");
-if (overlay) {
-overlay.hidden = false;
+if (sync === "calendar_success" || sync === "calendar_empty") {
+submitHiddenForm(
+"syncHistoryForm",
+"Refreshing earnings history...",
+"Fetching reported quarters and EPS history."
+);
+return;
 }
 
-var button = form.querySelector("button[type='submit']");
-if (button) {
-button.disabled = true;
-button.textContent = form.getAttribute("data-loading-text") || "Working...";
+if (
+sync === "history_success" ||
+sync === "history_empty" ||
+sync === "missing_history_provider"
+) {
+submitHiddenForm(
+"syncReactionsForm",
+"Refreshing reactions...",
+"Calculating post-earnings price moves."
+);
+return;
 }
-});
+
+if (
+sync === "reactions_success" ||
+sync === "reactions_empty" ||
+sync === "missing_price_provider" ||
+sync === "error"
+) {
+finishAutoSync();
+}
+})();
 </script>
 </body>
 </html>
@@ -190,7 +244,7 @@ templ tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming boo
 <tr>
 <th>Date</th>
 <th>Status</th>
-<th>Quarter</th>
+<th>Fiscal quarter</th>
 <th>Estimate</th>
 if !isUpcoming {
 <th>Actual</th>
@@ -213,13 +267,13 @@ if isUpcoming {
 </a>
 </td>
 }
-<td>{ event.Quarter }</td>
-<td>{ event.EPSEstimate }</td>
+<td>{ FiscalQuarterLabel(ticker, event.Quarter) }</td>
+<td>{ DisplayValue(event.EPSEstimate) }</td>
 if !isUpcoming {
-<td>{ event.EPSActual }</td>
-<td class={ ReactionClass(event.Reaction1DPct) }>{ event.Reaction1DPct }</td>
-<td class={ ReactionClass(event.Reaction3DPct) }>{ event.Reaction3DPct }</td>
-<td class={ ReactionClass(event.Reaction1WPct) }>{ event.Reaction1WPct }</td>
+<td>{ DisplayValue(event.EPSActual) }</td>
+<td class={ ReactionClass(event.Reaction1DPct) }>{ DisplayValue(event.Reaction1DPct) }</td>
+<td class={ ReactionClass(event.Reaction3DPct) }>{ DisplayValue(event.Reaction3DPct) }</td>
+<td class={ ReactionClass(event.Reaction1WPct) }>{ DisplayValue(event.Reaction1WPct) }</td>
 }
 </tr>
 }
