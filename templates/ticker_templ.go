@@ -44,7 +44,7 @@ func TickerPage(ticker string, events []earnings.Event, syncMessage string) temp
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><link rel=\"stylesheet\" href=\"/static/css/app.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><main class=\"container\"><nav class=\"app-nav\"><ul><li><strong class=\"brand\">Insider + Earnings Tracker</strong></li></ul><ul><li><a class=\"nav-link\" href=\"/\">Home</a></li><li><a class=\"nav-link\" href=\"/watchlist\">Watchlist</a></li><li><a class=\"nav-link\" href=\"/calendar\">Calendar</a></li></ul></nav>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><link rel=\"stylesheet\" href=\"/static/css/app.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><main class=\"container\"><nav class=\"app-nav\"><ul><li><div class=\"brand-stack\"><strong class=\"brand\">Earnings Intel</strong><span>Portfolio earnings intelligence</span></div></li></ul><ul><li><a class=\"nav-link\" href=\"/\">Home</a></li><li><a class=\"nav-link\" href=\"/portfolio\">Portfolio</a></li><li><a class=\"nav-link\" href=\"/calendar\">Calendar</a></li></ul></nav>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

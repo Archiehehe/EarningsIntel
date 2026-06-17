@@ -60,7 +60,7 @@ func main() {
 		templates.Layout("Home", nil, "").Render(r.Context(), w)
 	})
 
-	r.Get("/watchlist", func(w http.ResponseWriter, r *http.Request) {
+	r.Get("/portfolio", func(w http.ResponseWriter, r *http.Request) {
 		items, err := watchlistRepo.List(r.Context())
 		if err != nil {
 			http.Error(w, "failed to load watchlist", http.StatusInternalServerError)
@@ -78,7 +78,7 @@ func main() {
 			bulkMessage = fmt.Sprintf("%s tickers added.", r.URL.Query().Get("count"))
 		}
 
-		templates.Layout("Watchlist", items, bulkMessage).Render(r.Context(), w)
+		templates.Layout("Portfolio", items, bulkMessage).Render(r.Context(), w)
 	})
 
 	r.Get("/calendar", func(w http.ResponseWriter, r *http.Request) {
@@ -103,7 +103,7 @@ func main() {
 		templates.PortfolioCalendarPage(pastEvents, upcomingEvents).Render(r.Context(), w)
 	})
 
-	r.Post("/watchlist", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/portfolio", func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, "invalid form", http.StatusBadRequest)
 			return
@@ -137,10 +137,10 @@ func main() {
 			}
 		}
 
-		http.Redirect(w, r, fmt.Sprintf("/watchlist?bulk=added&count=%d", len(parsedTickers)), http.StatusSeeOther)
+		http.Redirect(w, r, fmt.Sprintf("/portfolio?bulk=added&count=%d", len(parsedTickers)), http.StatusSeeOther)
 	})
 
-	r.Post("/watchlist/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/portfolio/{id}/delete", func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 
 		if err := watchlistRepo.Delete(r.Context(), id); err != nil {
@@ -148,21 +148,21 @@ func main() {
 			return
 		}
 
-		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+		http.Redirect(w, r, "/portfolio", http.StatusSeeOther)
 	})
 
-	r.Post("/watchlist/clear", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/portfolio/clear", func(w http.ResponseWriter, r *http.Request) {
 		if err := watchlistRepo.DeleteAll(r.Context()); err != nil {
 			http.Error(w, "failed to clear watchlist", http.StatusInternalServerError)
 			return
 		}
 
-		http.Redirect(w, r, "/watchlist", http.StatusSeeOther)
+		http.Redirect(w, r, "/portfolio", http.StatusSeeOther)
 	})
 
-	r.Post("/watchlist/earnings/sync-all", func(w http.ResponseWriter, r *http.Request) {
+	r.Post("/portfolio/earnings/sync-all", func(w http.ResponseWriter, r *http.Request) {
 		if cfg.FinnhubAPIKey == "" && cfg.AlphaVantageAPIKey == "" {
-			http.Redirect(w, r, "/watchlist?bulk=missing_provider", http.StatusSeeOther)
+			http.Redirect(w, r, "/portfolio?bulk=missing_provider", http.StatusSeeOther)
 			return
 		}
 
@@ -179,7 +179,7 @@ func main() {
 		http.Redirect(
 			w,
 			r,
-			fmt.Sprintf("/watchlist?bulk=done&calendar=%d", calendarUpdated),
+			fmt.Sprintf("/portfolio?bulk=done&calendar=%d", calendarUpdated),
 			http.StatusSeeOther,
 		)
 	})

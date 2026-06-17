@@ -27,11 +27,11 @@ templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <main class="container">
 <nav class="app-nav">
 <ul>
-<li><strong class="brand">Insider + Earnings Tracker</strong></li>
+<li><div class="brand-stack"><strong class="brand">Earnings Intel</strong><span>Portfolio earnings intelligence</span></div></li>
 </ul>
 <ul>
 <li><a class="nav-link" href="/">Home</a></li>
-<li><a class="nav-link" href="/watchlist">Watchlist</a></li>
+<li><a class="nav-link" href="/portfolio">Portfolio</a></li>
 <li><a class="nav-link" href="/calendar">Calendar</a></li>
 </ul>
 </nav>
@@ -43,46 +43,46 @@ if bulkMessage != "" {
 }
 
 if title == "Home" {
-<section class="hero">
-<div class="panel">
-<div class="kicker">Market Intelligence</div>
-<h1>Track earnings reactions and insider signals.</h1>
+<section class="panel home-hero">
+<div class="kicker">Earnings Intel</div>
+<h1>Portfolio earnings intelligence, without the spreadsheet chaos.</h1>
 <p>
-A lightweight finance dashboard for monitoring companies, upcoming earnings catalysts,
-and insider transaction activity.
+Monitor upcoming earnings dates, recent earnings reactions, and ticker-level catalyst history
+from one clean dashboard.
 </p>
 
-<div class="stat-grid">
-<div class="stat-card">
-<div class="stat-label">Backend</div>
-<div class="stat-value">Go</div>
+<div class="home-actions">
+<a href="/calendar" role="button">Open earnings calendar</a>
+<a href="/portfolio" role="button" class="secondary">Manage watchlist</a>
 </div>
-<div class="stat-card">
-<div class="stat-label">Database</div>
-<div class="stat-value">SQLite</div>
-</div>
-<div class="stat-card">
-<div class="stat-label">UI</div>
-<div class="stat-value">HTMX</div>
-</div>
-</div>
+</section>
+
+<section class="home-grid">
+<div class="panel">
+<div class="kicker">Calendar</div>
+<h3>Upcoming earnings</h3>
+<p>See estimated earnings dates for your tracked positions, sorted by nearest event.</p>
+<a href="/calendar" class="nav-link">View calendar ?</a>
 </div>
 
 <div class="panel">
-<div class="kicker">Build Status</div>
-<h3>Core system online</h3>
-<ul>
-<li>Chi routing is active.</li>
-<li>templ renders pages.</li>
-<li>SQLite persists watchlist data.</li>
-<li>Static assets are served locally.</li>
-</ul>
+<div class="kicker">Reactions</div>
+<h3>Post-earnings moves</h3>
+<p>Review 1D, 3D, and 1W reactions after reported earnings where price data is available.</p>
+<a href="/calendar" class="nav-link">Review reactions ?</a>
+</div>
+
+<div class="panel">
+<div class="kicker">Portfolio</div>
+<h3>Bulk portfolio input</h3>
+<p>Paste dozens of tickers at once, resolve company names, and refresh portfolio earnings data.</p>
+<a href="/portfolio" class="nav-link">Edit watchlist ?</a>
 </div>
 </section>
-} else if title == "Watchlist" {
+} else if title == "Portfolio" {
 <section>
 <div class="panel">
-<div class="kicker">Watchlist</div>
+<div class="kicker">Portfolio</div>
 <h1>Tracked tickers</h1>
 <p>Paste one ticker, many tickers, or a whole portfolio list separated by spaces, commas, or new lines.</p>
 </div>
@@ -90,7 +90,7 @@ and insider transaction activity.
 <div class="watchlist-grid">
 <div class="panel">
 <h3>Add tickers</h3>
-<form method="post" action="/watchlist" data-loading-form data-loading-text="Adding tickers and resolving names...">
+<form method="post" action="/portfolio" data-loading-form data-loading-text="Adding tickers and resolving names...">
 <label for="tickers">Tickers</label>
 <textarea id="tickers" name="tickers" placeholder="AAPL MSFT NVDA AMZN GOOGL META TSLA" rows="7" required></textarea>
 <button type="submit">Add tickers</button>
@@ -99,11 +99,11 @@ and insider transaction activity.
 if len(items) > 0 {
 <hr/>
 
-<form method="post" action="/watchlist/earnings/sync-all" data-loading-form data-loading-text="Refreshing calendar..." onsubmit="return confirm('Refresh earnings calendar for all tracked tickers?');">
+<form method="post" action="/portfolio/earnings/sync-all" data-loading-form data-loading-text="Refreshing calendar..." onsubmit="return confirm('Refresh earnings calendar for all tracked tickers?');">
 <button type="submit">Refresh earnings calendar</button>
 </form>
 
-<form method="post" action="/watchlist/clear" onsubmit="return confirm('Clear the entire watchlist?');">
+<form method="post" action="/portfolio/clear" onsubmit="return confirm('Clear the entire portfolio?');">
 <button type="submit" class="secondary danger-button">Clear all tickers</button>
 </form>
 }
@@ -137,7 +137,7 @@ for _, item := range items {
 <td><a class="ticker-pill" href={ "/ticker/" + item.Ticker }>{ item.Ticker }</a></td>
 <td>{ item.CompanyName }</td>
 <td>
-<form method="post" action={ "/watchlist/" + fmt.Sprint(item.ID) + "/delete" }>
+<form method="post" action={ "/portfolio/" + fmt.Sprint(item.ID) + "/delete" }>
 <button type="submit" class="secondary">Delete</button>
 </form>
 </td>
@@ -176,3 +176,8 @@ button.textContent = form.getAttribute("data-loading-text") || "Working...";
 </body>
 </html>
 }
+
+
+
+
+

@@ -18,11 +18,11 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <main class="calendar-container">
 <nav class="app-nav">
 <ul>
-<li><strong class="brand">Insider + Earnings Tracker</strong></li>
+<li><div class="brand-stack"><strong class="brand">Earnings Intel</strong><span>Portfolio earnings intelligence</span></div></li>
 </ul>
 <ul>
 <li><a class="nav-link" href="/">Home</a></li>
-<li><a class="nav-link" href="/watchlist">Watchlist</a></li>
+<li><a class="nav-link" href="/portfolio">Portfolio</a></li>
 <li><a class="nav-link" href="/calendar">Calendar</a></li>
 </ul>
 </nav>
@@ -52,13 +52,13 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <div class="panel-header compact-header">
 <div>
 <h3>Upcoming earnings</h3>
-<p>Estimated future earnings dates found across your watchlist.</p>
+<p>Estimated future earnings dates found across your portfolio.</p>
 </div>
 </div>
 
 if len(upcomingEvents) == 0 {
 <div class="empty-state">
-No upcoming earnings found yet. Refresh the earnings calendar from the watchlist page.
+No upcoming earnings found yet. Refresh the earnings calendar from the portfolio page.
 </div>
 } else {
 @upcomingEventTable(upcomingEvents)
@@ -147,3 +147,7 @@ for _, event := range events {
 </table>
 </div>
 }
+
+
+
+

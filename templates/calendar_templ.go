@@ -31,7 +31,7 @@ func PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents 
 			templ_7745c5c3_Var1 = templ.NopComponent
 		}
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><title>Portfolio Calendar</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><link rel=\"stylesheet\" href=\"/static/css/app.css\"><link rel=\"stylesheet\" href=\"/static/css/overrides.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><main class=\"calendar-container\"><nav class=\"app-nav\"><ul><li><strong class=\"brand\">Insider + Earnings Tracker</strong></li></ul><ul><li><a class=\"nav-link\" href=\"/\">Home</a></li><li><a class=\"nav-link\" href=\"/watchlist\">Watchlist</a></li><li><a class=\"nav-link\" href=\"/calendar\">Calendar</a></li></ul></nav><section class=\"panel\"><div class=\"kicker\">Portfolio Calendar</div><h1>Earnings across your watchlist</h1><p>Estimated upcoming earnings dates and recently reported events from your synced portfolio data.</p><div class=\"stat-grid\"><div class=\"stat-card\"><div class=\"stat-label\">Upcoming</div><div class=\"stat-value\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<!doctype html><html lang=\"en\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><title>Portfolio Calendar</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><link rel=\"stylesheet\" href=\"/static/css/app.css\"><link rel=\"stylesheet\" href=\"/static/css/overrides.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><main class=\"calendar-container\"><nav class=\"app-nav\"><ul><li><div class=\"brand-stack\"><strong class=\"brand\">Earnings Intel</strong><span>Portfolio earnings intelligence</span></div></li></ul><ul><li><a class=\"nav-link\" href=\"/\">Home</a></li><li><a class=\"nav-link\" href=\"/portfolio\">Portfolio</a></li><li><a class=\"nav-link\" href=\"/calendar\">Calendar</a></li></ul></nav><section class=\"panel\"><div class=\"kicker\">Portfolio Calendar</div><h1>Earnings across your watchlist</h1><p>Estimated upcoming earnings dates and recently reported events from your synced portfolio data.</p><div class=\"stat-grid\"><div class=\"stat-card\"><div class=\"stat-label\">Upcoming</div><div class=\"stat-value\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -57,12 +57,12 @@ func PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents 
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div></div><div class=\"stat-card\"><div class=\"stat-label\">Portfolio</div><div class=\"stat-value\">Synced</div></div></div></section><section class=\"panel\"><div class=\"panel-header compact-header\"><div><h3>Upcoming earnings</h3><p>Estimated future earnings dates found across your watchlist.</p></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 3, "</div></div><div class=\"stat-card\"><div class=\"stat-label\">Portfolio</div><div class=\"stat-value\">Synced</div></div></div></section><section class=\"panel\"><div class=\"panel-header compact-header\"><div><h3>Upcoming earnings</h3><p>Estimated future earnings dates found across your portfolio.</p></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
 		if len(upcomingEvents) == 0 {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div class=\"empty-state\">No upcoming earnings found yet. Refresh the earnings calendar from the watchlist page.</div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, "<div class=\"empty-state\">No upcoming earnings found yet. Refresh the earnings calendar from the portfolio page.</div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

@@ -85,3 +85,54 @@ font-weight: 700;
 color: var(--muted) !important;
 font-weight: 600;
 }
+
+.home-hero {
+padding: 2rem;
+}
+
+.home-hero h1 {
+max-width: 760px;
+}
+
+.home-hero p {
+max-width: 760px;
+font-size: 1.05rem;
+}
+
+.home-actions {
+display: flex;
+flex-wrap: wrap;
+gap: 0.75rem;
+margin-top: 1.5rem;
+}
+
+.home-grid {
+display: grid;
+grid-template-columns: repeat(3, minmax(0, 1fr));
+gap: 1rem;
+margin-top: 1rem;
+}
+
+.home-grid .panel {
+min-height: 230px;
+}
+
+@media (max-width: 1000px) {
+.home-grid {
+grid-template-columns: 1fr;
+}
+}
+
+.brand-stack {
+display: flex;
+flex-direction: column;
+gap: 0.1rem;
+line-height: 1.1;
+}
+
+.brand-stack span {
+color: var(--muted);
+font-size: 0.78rem;
+font-weight: 600;
+letter-spacing: 0.02em;
+}

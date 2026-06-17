@@ -17,11 +17,11 @@ templ TickerPage(ticker string, events []earnings.Event, syncMessage string) {
 <main class="container">
 <nav class="app-nav">
 <ul>
-<li><strong class="brand">Insider + Earnings Tracker</strong></li>
+<li><div class="brand-stack"><strong class="brand">Earnings Intel</strong><span>Portfolio earnings intelligence</span></div></li>
 </ul>
 <ul>
 <li><a class="nav-link" href="/">Home</a></li>
-<li><a class="nav-link" href="/watchlist">Watchlist</a></li>
+<li><a class="nav-link" href="/portfolio">Portfolio</a></li>
 <li><a class="nav-link" href="/calendar">Calendar</a></li>
 </ul>
 </nav>
@@ -105,4 +105,8 @@ for _, event := range events {
 </body>
 </html>
 }
+
+
+
+
 
