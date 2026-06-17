@@ -120,7 +120,15 @@ if len(UpcomingEvents(events)) == 0 {
 <section class="panel">
 <div class="panel-header compact-header">
 <div>
-<h3>Earnings</h3>
+<h3>
+Earnings
+<span class="info-tooltip" tabindex="0">
+i
+<span class="tooltip-card">
+1D, 3D, and 1W measure the move from the earnings-date close to the close after the next, third, and fifth trading sessions. 1W is five trading sessions, not a calendar week.
+</span>
+</span>
+</h3>
 <p>Reported quarters with estimates, actual EPS, and post-event reactions where available.</p>
 </div>
 </div>
@@ -164,6 +172,23 @@ container_id: "tradingviewChart"
 
 var params = new URLSearchParams(window.location.search);
 var sync = params.get("sync");
+var forceRefresh = params.get("refresh") === "1";
+var cooldownMs = 6 * 60 * 60 * 1000;
+var autoSyncKey = "earnings-intel:auto-sync:" + symbol.toUpperCase();
+
+function getLastAutoSync() {
+try {
+return Number(window.localStorage.getItem(autoSyncKey) || "0");
+} catch (error) {
+return 0;
+}
+}
+
+function setLastAutoSync() {
+try {
+window.localStorage.setItem(autoSyncKey, String(Date.now()));
+} catch (error) {}
+}
 
 function showLoading(title, text) {
 var overlay = document.getElementById("loadingOverlay");
@@ -187,12 +212,23 @@ form.submit();
 }
 
 function finishAutoSync() {
+setLastAutoSync();
+
 if (window.history && window.history.replaceState) {
 window.history.replaceState(null, "", window.location.pathname);
 }
 }
 
 if (!sync) {
+var lastSync = getLastAutoSync();
+var isFresh = lastSync > 0 && Date.now() - lastSync < cooldownMs;
+
+if (!forceRefresh && isFresh) {
+return;
+}
+
+setLastAutoSync();
+
 submitHiddenForm(
 "syncCalendarForm",
 "Refreshing calendar...",
@@ -201,7 +237,11 @@ submitHiddenForm(
 return;
 }
 
-if (sync === "calendar_success" || sync === "calendar_empty") {
+if (
+sync === "calendar_success" ||
+sync === "calendar_empty" ||
+sync === "missing_calendar_provider"
+) {
 submitHiddenForm(
 "syncHistoryForm",
 "Refreshing earnings history...",

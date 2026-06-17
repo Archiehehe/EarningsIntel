@@ -244,7 +244,7 @@ func TickerPage(ticker string, events []earnings.Event, syncMessage string) temp
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</section><section class=\"panel\"><div class=\"panel-header compact-header\"><div><h3>Earnings</h3><p>Reported quarters with estimates, actual EPS, and post-event reactions where available.</p></div></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 21, "</section><section class=\"panel\"><div class=\"panel-header compact-header\"><div><h3>Earnings <span class=\"info-tooltip\" tabindex=\"0\">i <span class=\"tooltip-card\">1D, 3D, and 1W measure the move from the earnings-date close to the close after the next, third, and fifth trading sessions. 1W is five trading sessions, not a calendar week.</span></span></h3><p>Reported quarters with estimates, actual EPS, and post-event reactions where available.</p></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -259,7 +259,7 @@ func TickerPage(ticker string, events []earnings.Event, syncMessage string) temp
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</section></main><script src=\"https://s3.tradingview.com/tv.js\"></script><script>\n(function () {\nvar page = document.getElementById(\"tickerPage\");\nif (!page) return;\n\nvar symbol = page.getAttribute(\"data-symbol\") || \"\";\n\nif (window.TradingView && symbol) {\nnew TradingView.widget({\nautosize: true,\nsymbol: symbol,\ninterval: \"D\",\ntimezone: \"Etc/UTC\",\ntheme: \"dark\",\nstyle: \"1\",\nlocale: \"en\",\nbackgroundColor: \"rgba(8, 11, 18, 0)\",\ngridColor: \"rgba(122, 162, 255, 0.08)\",\nhide_top_toolbar: false,\nhide_side_toolbar: true,\nallow_symbol_change: true,\nsave_image: false,\ncontainer_id: \"tradingviewChart\"\n});\n}\n\nvar params = new URLSearchParams(window.location.search);\nvar sync = params.get(\"sync\");\n\nfunction showLoading(title, text) {\nvar overlay = document.getElementById(\"loadingOverlay\");\nvar loadingTitle = document.getElementById(\"loadingTitle\");\nvar loadingText = document.getElementById(\"loadingText\");\n\nif (loadingTitle) loadingTitle.textContent = title;\nif (loadingText) loadingText.textContent = text;\nif (overlay) overlay.hidden = false;\n}\n\nfunction submitHiddenForm(formId, title, text) {\nvar form = document.getElementById(formId);\nif (!form) return;\n\nshowLoading(title, text);\n\nwindow.setTimeout(function () {\nform.submit();\n}, 250);\n}\n\nfunction finishAutoSync() {\nif (window.history && window.history.replaceState) {\nwindow.history.replaceState(null, \"\", window.location.pathname);\n}\n}\n\nif (!sync) {\nsubmitHiddenForm(\n\"syncCalendarForm\",\n\"Refreshing calendar...\",\n\"Checking the latest upcoming earnings event.\"\n);\nreturn;\n}\n\nif (sync === \"calendar_success\" || sync === \"calendar_empty\") {\nsubmitHiddenForm(\n\"syncHistoryForm\",\n\"Refreshing earnings history...\",\n\"Fetching reported quarters and EPS history.\"\n);\nreturn;\n}\n\nif (\nsync === \"history_success\" ||\nsync === \"history_empty\" ||\nsync === \"missing_history_provider\"\n) {\nsubmitHiddenForm(\n\"syncReactionsForm\",\n\"Refreshing reactions...\",\n\"Calculating post-earnings price moves.\"\n);\nreturn;\n}\n\nif (\nsync === \"reactions_success\" ||\nsync === \"reactions_empty\" ||\nsync === \"missing_price_provider\" ||\nsync === \"error\"\n) {\nfinishAutoSync();\n}\n})();\n</script></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, "</section></main><script src=\"https://s3.tradingview.com/tv.js\"></script><script>\n(function () {\nvar page = document.getElementById(\"tickerPage\");\nif (!page) return;\n\nvar symbol = page.getAttribute(\"data-symbol\") || \"\";\n\nif (window.TradingView && symbol) {\nnew TradingView.widget({\nautosize: true,\nsymbol: symbol,\ninterval: \"D\",\ntimezone: \"Etc/UTC\",\ntheme: \"dark\",\nstyle: \"1\",\nlocale: \"en\",\nbackgroundColor: \"rgba(8, 11, 18, 0)\",\ngridColor: \"rgba(122, 162, 255, 0.08)\",\nhide_top_toolbar: false,\nhide_side_toolbar: true,\nallow_symbol_change: true,\nsave_image: false,\ncontainer_id: \"tradingviewChart\"\n});\n}\n\nvar params = new URLSearchParams(window.location.search);\nvar sync = params.get(\"sync\");\nvar forceRefresh = params.get(\"refresh\") === \"1\";\nvar cooldownMs = 6 * 60 * 60 * 1000;\nvar autoSyncKey = \"earnings-intel:auto-sync:\" + symbol.toUpperCase();\n\nfunction getLastAutoSync() {\ntry {\nreturn Number(window.localStorage.getItem(autoSyncKey) || \"0\");\n} catch (error) {\nreturn 0;\n}\n}\n\nfunction setLastAutoSync() {\ntry {\nwindow.localStorage.setItem(autoSyncKey, String(Date.now()));\n} catch (error) {}\n}\n\nfunction showLoading(title, text) {\nvar overlay = document.getElementById(\"loadingOverlay\");\nvar loadingTitle = document.getElementById(\"loadingTitle\");\nvar loadingText = document.getElementById(\"loadingText\");\n\nif (loadingTitle) loadingTitle.textContent = title;\nif (loadingText) loadingText.textContent = text;\nif (overlay) overlay.hidden = false;\n}\n\nfunction submitHiddenForm(formId, title, text) {\nvar form = document.getElementById(formId);\nif (!form) return;\n\nshowLoading(title, text);\n\nwindow.setTimeout(function () {\nform.submit();\n}, 250);\n}\n\nfunction finishAutoSync() {\nsetLastAutoSync();\n\nif (window.history && window.history.replaceState) {\nwindow.history.replaceState(null, \"\", window.location.pathname);\n}\n}\n\nif (!sync) {\nvar lastSync = getLastAutoSync();\nvar isFresh = lastSync > 0 && Date.now() - lastSync < cooldownMs;\n\nif (!forceRefresh && isFresh) {\nreturn;\n}\n\nsetLastAutoSync();\n\nsubmitHiddenForm(\n\"syncCalendarForm\",\n\"Refreshing calendar...\",\n\"Checking the latest upcoming earnings event.\"\n);\nreturn;\n}\n\nif (\nsync === \"calendar_success\" ||\nsync === \"calendar_empty\" ||\nsync === \"missing_calendar_provider\"\n) {\nsubmitHiddenForm(\n\"syncHistoryForm\",\n\"Refreshing earnings history...\",\n\"Fetching reported quarters and EPS history.\"\n);\nreturn;\n}\n\nif (\nsync === \"history_success\" ||\nsync === \"history_empty\" ||\nsync === \"missing_history_provider\"\n) {\nsubmitHiddenForm(\n\"syncReactionsForm\",\n\"Refreshing reactions...\",\n\"Calculating post-earnings price moves.\"\n);\nreturn;\n}\n\nif (\nsync === \"reactions_success\" ||\nsync === \"reactions_empty\" ||\nsync === \"missing_price_provider\" ||\nsync === \"error\"\n) {\nfinishAutoSync();\n}\n})();\n</script></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -310,7 +310,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 			var templ_7745c5c3_Var17 string
 			templ_7745c5c3_Var17, templ_7745c5c3_Err = templ.JoinStringErrs(event.EventDate)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 260, Col: 21}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 300, Col: 21}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var17))
 			if templ_7745c5c3_Err != nil {
@@ -350,7 +350,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var20 string
 				templ_7745c5c3_Var20, templ_7745c5c3_Err = templ.JoinStringErrs(EventStatusLabel(event))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 262, Col: 69}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 302, Col: 69}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var20))
 				if templ_7745c5c3_Err != nil {
@@ -390,7 +390,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var23 templ.SafeURL
 				templ_7745c5c3_Var23, templ_7745c5c3_Err = templ.JoinURLErrs(SECCompanyFilingsURL(ticker))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 265, Col: 72}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 305, Col: 72}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var23))
 				if templ_7745c5c3_Err != nil {
@@ -403,7 +403,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var24 string
 				templ_7745c5c3_Var24, templ_7745c5c3_Err = templ.JoinStringErrs(EventStatusLabel(event))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 266, Col: 25}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 306, Col: 25}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var24))
 				if templ_7745c5c3_Err != nil {
@@ -421,7 +421,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 			var templ_7745c5c3_Var25 string
 			templ_7745c5c3_Var25, templ_7745c5c3_Err = templ.JoinStringErrs(FiscalQuarterLabel(ticker, event.Quarter))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 270, Col: 47}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 310, Col: 47}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var25))
 			if templ_7745c5c3_Err != nil {
@@ -434,7 +434,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 			var templ_7745c5c3_Var26 string
 			templ_7745c5c3_Var26, templ_7745c5c3_Err = templ.JoinStringErrs(DisplayValue(event.EPSEstimate))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 271, Col: 37}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 311, Col: 37}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var26))
 			if templ_7745c5c3_Err != nil {
@@ -452,7 +452,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var27 string
 				templ_7745c5c3_Var27, templ_7745c5c3_Err = templ.JoinStringErrs(DisplayValue(event.EPSActual))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 273, Col: 35}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 313, Col: 35}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var27))
 				if templ_7745c5c3_Err != nil {
@@ -487,7 +487,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var30 string
 				templ_7745c5c3_Var30, templ_7745c5c3_Err = templ.JoinStringErrs(DisplayValue(event.Reaction1DPct))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 274, Col: 84}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 314, Col: 84}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var30))
 				if templ_7745c5c3_Err != nil {
@@ -522,7 +522,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var33 string
 				templ_7745c5c3_Var33, templ_7745c5c3_Err = templ.JoinStringErrs(DisplayValue(event.Reaction3DPct))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 275, Col: 84}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 315, Col: 84}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var33))
 				if templ_7745c5c3_Err != nil {
@@ -557,7 +557,7 @@ func tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming bool
 				var templ_7745c5c3_Var36 string
 				templ_7745c5c3_Var36, templ_7745c5c3_Err = templ.JoinStringErrs(DisplayValue(event.Reaction1WPct))
 				if templ_7745c5c3_Err != nil {
-					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 276, Col: 84}
+					return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/ticker.templ`, Line: 316, Col: 84}
 				}
 				_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var36))
 				if templ_7745c5c3_Err != nil {
