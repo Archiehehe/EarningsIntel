@@ -334,32 +334,43 @@ func syncTickerCalendar(
 		if err != nil {
 			log.Printf("Finnhub calendar sync failed for %s", ticker)
 		} else {
+			filtered := []earnings.Event{}
+
 			for _, event := range finnhubEvents {
 				if strings.EqualFold(event.Ticker, ticker) {
 					event.Ticker = ticker
-					calendarEvents = append(calendarEvents, event)
+					filtered = append(filtered, event)
 				}
 			}
 
-			log.Printf("Finnhub calendar sync returned %d events for %s", len(calendarEvents), ticker)
+			calendarEvents = appendUniqueEvents(calendarEvents, filtered)
+			log.Printf("Finnhub calendar sync returned %d events for %s", len(filtered), ticker)
 		}
 	}
 
-	if len(calendarEvents) == 0 && cfg.AlphaVantageAPIKey != "" {
+	if cfg.AlphaVantageAPIKey != "" {
 		alphaCalendarEvents, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), ticker)
 		if err != nil {
 			log.Printf("Alpha Vantage calendar sync failed for %s", ticker)
 		} else {
+			for i := range alphaCalendarEvents {
+				alphaCalendarEvents[i].Ticker = ticker
+			}
+
 			calendarEvents = appendUniqueEvents(calendarEvents, alphaCalendarEvents)
 			log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(alphaCalendarEvents), ticker)
 		}
 	}
 
-	if len(calendarEvents) == 0 && cfg.FMPAPIKey != "" {
+	if cfg.FMPAPIKey != "" {
 		fmpCalendarEvents, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), ticker)
 		if err != nil {
 			log.Printf("FMP calendar sync failed for %s", ticker)
 		} else {
+			for i := range fmpCalendarEvents {
+				fmpCalendarEvents[i].Ticker = ticker
+			}
+
 			calendarEvents = appendUniqueEvents(calendarEvents, fmpCalendarEvents)
 			log.Printf("FMP calendar sync returned %d events for %s", len(fmpCalendarEvents), ticker)
 		}
@@ -378,7 +389,6 @@ func syncTickerCalendar(
 
 	return len(calendarEvents), nil
 }
-
 func syncTickerHistory(
 	r *http.Request,
 	cfg config.Config,
@@ -517,26 +527,25 @@ func syncPortfolioEarningsCalendar(
 	from := now.AddDate(0, 0, -60).Format("2006-01-02")
 	to := now.AddDate(0, 6, 0).Format("2006-01-02")
 
-	var calendarEvents []earnings.Event
-	var err error
+	calendarEvents := []earnings.Event{}
 
 	if cfg.FinnhubAPIKey != "" {
-		calendarEvents, err = clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
+		finnhubEvents, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
 		if err != nil {
 			log.Printf("Finnhub bulk calendar sync failed")
-			calendarEvents = nil
 		} else {
-			log.Printf("Finnhub bulk calendar returned %d events", len(calendarEvents))
+			calendarEvents = appendUniqueEvents(calendarEvents, finnhubEvents)
+			log.Printf("Finnhub bulk calendar returned %d events", len(finnhubEvents))
 		}
 	}
 
-	if len(calendarEvents) == 0 && cfg.AlphaVantageAPIKey != "" {
-		calendarEvents, err = clients.alphaCalendar.FetchUpcomingCalendar(r.Context(), "6month")
+	if cfg.AlphaVantageAPIKey != "" {
+		alphaEvents, err := clients.alphaCalendar.FetchUpcomingCalendar(r.Context(), "6month")
 		if err != nil {
 			log.Printf("Alpha Vantage bulk calendar sync failed")
-			calendarEvents = nil
 		} else {
-			log.Printf("Alpha Vantage bulk calendar returned %d events", len(calendarEvents))
+			calendarEvents = appendUniqueEvents(calendarEvents, alphaEvents)
+			log.Printf("Alpha Vantage bulk calendar returned %d events", len(alphaEvents))
 		}
 	}
 
@@ -558,7 +567,7 @@ func syncPortfolioEarningsCalendar(
 		}
 
 		event.Ticker = ticker
-		eventsByTicker[ticker] = append(eventsByTicker[ticker], event)
+		eventsByTicker[ticker] = appendUniqueEvents(eventsByTicker[ticker], []earnings.Event{event})
 	}
 
 	updatedTickers := 0
@@ -569,6 +578,8 @@ func syncPortfolioEarningsCalendar(
 			log.Printf("failed to load existing events for %s", ticker)
 			continue
 		}
+
+		existingEvents = removeEventsByNote(existingEvents, "finnhub earnings history")
 
 		mergedEvents := appendUniqueEvents(existingEvents, newEvents)
 		fillMissingReactions(mergedEvents)
@@ -583,7 +594,6 @@ func syncPortfolioEarningsCalendar(
 
 	return updatedTickers
 }
-
 func removeEventsByNote(events []earnings.Event, noteFragment string) []earnings.Event {
 	noteFragment = strings.ToLower(strings.TrimSpace(noteFragment))
 	if noteFragment == "" {

@@ -59,12 +59,15 @@ func FiscalQuarterLabel(ticker string, value string) string {
 
 	fields := strings.Fields(value)
 	if len(fields) == 2 {
-		if strings.HasPrefix(strings.ToUpper(fields[0]), "Q") {
-			return strings.ToUpper(fields[0]) + " FY" + fields[1]
+		first := strings.ToUpper(fields[0])
+		second := strings.ToUpper(fields[1])
+
+		if strings.HasPrefix(first, "Q") {
+			return first + " FY" + fields[1]
 		}
 
-		if strings.HasPrefix(strings.ToUpper(fields[1]), "Q") {
-			return strings.ToUpper(fields[1]) + " FY" + fields[0]
+		if strings.HasPrefix(second, "Q") {
+			return second + " FY" + fields[0]
 		}
 	}
 
@@ -73,27 +76,28 @@ func FiscalQuarterLabel(ticker string, value string) string {
 		return value
 	}
 
-	year := periodEnd.Year()
+	fyEndMonth := fiscalYearEndMonth(ticker)
+	fyStartMonth := time.Month(int(fyEndMonth)%12 + 1)
 
-	switch periodEnd.Month() {
-	case time.January, time.February:
-		return fmt.Sprintf("Q4 FY%d", year)
-	case time.March:
-		return fmt.Sprintf("Q1 FY%d", year)
-	case time.April, time.May:
-		return fmt.Sprintf("Q1 FY%d", year+1)
-	case time.June:
-		return fmt.Sprintf("Q2 FY%d", year)
-	case time.July, time.August:
-		return fmt.Sprintf("Q2 FY%d", year+1)
-	case time.September:
-		return fmt.Sprintf("Q3 FY%d", year)
-	case time.October, time.November:
-		return fmt.Sprintf("Q3 FY%d", year+1)
-	case time.December:
-		return fmt.Sprintf("Q4 FY%d", year)
+	offset := (int(periodEnd.Month()) - int(fyStartMonth) + 12) % 12
+	quarter := offset/3 + 1
+
+	fiscalYear := periodEnd.Year()
+	if periodEnd.Month() > fyEndMonth {
+		fiscalYear++
+	}
+
+	return fmt.Sprintf("Q%d FY%d", quarter, fiscalYear)
+}
+
+func fiscalYearEndMonth(ticker string) time.Month {
+	switch strings.ToUpper(strings.TrimSpace(ticker)) {
+	case "AAPL":
+		return time.September
+	case "NVDA", "CRWD", "SNOW":
+		return time.January
 	default:
-		return value
+		return time.December
 	}
 }
 
