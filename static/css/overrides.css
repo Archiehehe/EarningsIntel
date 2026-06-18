@@ -4,10 +4,9 @@ overflow-x: auto !important;
 }
 
 .calendar-container {
-width: 1500px;
-max-width: none;
+max-width: 1220px;
 margin: 0 auto;
-padding: 2rem 1rem 5rem;
+padding: 24px 16px 40px;
 }
 
 .calendar-container .panel,
@@ -20,7 +19,7 @@ width: 100%;
 width: 100%;
 overflow: visible;
 border: 1px solid var(--border);
-border-radius: 18px;
+border-radius: 10px;
 background: rgba(8, 11, 18, 0.45);
 }
 
@@ -87,7 +86,7 @@ font-weight: 600;
 }
 
 .home-hero {
-padding: 2rem;
+padding: 1.5rem;
 }
 
 .home-hero h1 {
@@ -215,6 +214,23 @@ pre {
 font-family: var(--font-mono) !important;
 }
 
+.company-cell {
+font-family: var(--font-sans) !important;
+}
+
+button, a[role="button"], input[type="submit"], input[type="button"] {
+padding: 6px 14px !important;
+font-size: 0.875rem !important;
+font-weight: 600 !important;
+border-radius: 8px !important;
+width: auto !important;
+}
+
+.home-actions a[role="button"] {
+width: auto !important;
+display: inline-block !important;
+}
+
 .ticker-pill {
 letter-spacing: -0.02em;
 max-width: 92px;
@@ -236,10 +252,9 @@ letter-spacing: 0.08em;
 }
 
 .ticker-container {
-width: 1180px;
-max-width: calc(100vw - 2rem);
+max-width: 1220px;
 margin: 0 auto;
-padding: 2rem 0 5rem;
+padding: 24px 0 40px;
 }
 
 .ticker-top-grid {
@@ -337,10 +352,9 @@ min-height: 390px;
 }
 
 .ticker-container {
-width: 1500px !important;
-max-width: calc(100vw - 2rem) !important;
+max-width: 1220px !important;
 margin: 0 auto;
-padding: 2rem 0 5rem;
+padding: 24px 0 40px;
 }
 
 .ticker-top-grid {
@@ -393,7 +407,7 @@ margin-top: 1rem;
 
 .metric-mini-card {
 border: 1px solid rgba(122, 162, 255, 0.18);
-border-radius: 14px;
+border-radius: 10px;
 padding: 0.85rem;
 background: rgba(8, 11, 18, 0.42);
 }
@@ -454,8 +468,7 @@ color: #7ed7ff;
 }
 
 .ticker-container {
-width: 1540px !important;
-max-width: calc(100vw - 2rem) !important;
+max-width: 1220px !important;
 }
 
 .ticker-table-wrap {
@@ -513,6 +526,26 @@ white-space: nowrap !important;
 .numeric-cell {
 text-align: right;
 font-variant-numeric: tabular-nums;
+}
+
+.watchlist-table-scroll td:last-child {
+text-align: right;
+}
+
+.watchlist-table-scroll td:last-child button {
+padding: 4px 10px !important;
+font-size: 0.8rem !important;
+background: transparent !important;
+border-color: rgba(251, 113, 133, 0.3) !important;
+color: var(--danger) !important;
+}
+
+.home-grid .panel {
+min-height: 200px;
+}
+
+.feature-card {
+min-height: 200px;
 }
 
 .calendar-table th:nth-child(3),

@@ -1019,12 +1019,18 @@ func isConfirmedUpcoming(notes string) bool {
 func providerPriority(notes string) int {
 	notes = strings.ToLower(strings.TrimSpace(notes))
 	switch {
+	case strings.Contains(notes, "earningsapi"):
+		return 100
+	case strings.Contains(notes, "alpha vantage"):
+		return 90
+	case strings.Contains(notes, "api ninjas"):
+		return 80
+	case strings.Contains(notes, "twelve data"):
+		return 70
+	case strings.Contains(notes, "fmp"):
+		return 60
 	case strings.Contains(notes, "finnhub"):
 		return 40
-	case strings.Contains(notes, "alpha vantage"):
-		return 30
-	case strings.Contains(notes, "fmp"):
-		return 20
 	default:
 		return 10
 	}

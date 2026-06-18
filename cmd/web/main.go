@@ -91,7 +91,15 @@ func main() {
 
 		switch r.URL.Query().Get("bulk") {
 		case "done":
-			bulkMessage = fmt.Sprintf("Calendar refresh finished: %s tickers updated.", r.URL.Query().Get("calendar"))
+			total := r.URL.Query().Get("total")
+			cal := r.URL.Query().Get("calendar")
+			hist := r.URL.Query().Get("history")
+			react := r.URL.Query().Get("reactions")
+			fail := r.URL.Query().Get("failures")
+			bulkMessage = fmt.Sprintf("Portfolio sync finished: %s positions checked, %s upcoming events found, %s history records synced, %s reactions calculated.", total, cal, hist, react)
+			if fail != "" && fail != "0" {
+				bulkMessage += fmt.Sprintf(" %s tickers had errors.", fail)
+			}
 		case "missing_provider":
 			bulkMessage = "No calendar provider key found. Add FINNHUB_API_KEY or ALPHA_VANTAGE_API_KEY to .env."
 		case "added":
@@ -192,14 +200,110 @@ func main() {
 			return
 		}
 
+		totalTickers := len(items)
+
 		calendarUpdated := syncPortfolioEarningsCalendar(r, cfg, clients, earningsRepo, items)
 
-		log.Printf("portfolio calendar refresh completed: updated_tickers=%d", calendarUpdated)
+		historyTotal := 0
+		reactionTotal := 0
+		failures := 0
+		historyBatch := 0
+		reactionBatch := 0
+		maxBatch := 10
+
+		for _, item := range items {
+			if historyBatch >= maxBatch {
+				break
+			}
+
+			ticker := strings.ToUpper(strings.TrimSpace(item.Ticker))
+			if ticker == "" {
+				continue
+			}
+
+			existing, listErr := earningsRepo.ListByTicker(r.Context(), ticker)
+			if listErr != nil {
+				failures++
+				continue
+			}
+
+			hasReported := false
+			for _, e := range existing {
+				d, parseErr := time.Parse("2006-01-02", strings.TrimSpace(e.EventDate))
+				if parseErr == nil && !d.After(time.Now().Truncate(24*time.Hour)) {
+					hasReported = true
+					break
+				}
+			}
+
+			if !hasReported {
+				hCount, hErr := syncTickerHistory(r, db, cfg, clients, earningsRepo, ticker)
+				historyBatch++
+				if hErr != nil {
+					log.Printf("portfolio sync: history failed for %s: %s", ticker, sanitizeLogError(hErr))
+					failures++
+				} else if hCount > 0 {
+					historyTotal += hCount
+				}
+			}
+		}
+
+		for _, item := range items {
+			if reactionBatch >= maxBatch {
+				break
+			}
+
+			ticker := strings.ToUpper(strings.TrimSpace(item.Ticker))
+			if ticker == "" {
+				continue
+			}
+
+			existing, listErr := earningsRepo.ListByTicker(r.Context(), ticker)
+			if listErr != nil {
+				continue
+			}
+
+			hasMissingReactions := false
+			for _, e := range existing {
+				d, parseErr := time.Parse("2006-01-02", strings.TrimSpace(e.EventDate))
+				if parseErr == nil && !d.After(time.Now().Truncate(24*time.Hour)) {
+					r1 := strings.TrimSpace(e.Reaction1DPct)
+					r3 := strings.TrimSpace(e.Reaction3DPct)
+					rw := strings.TrimSpace(e.Reaction1WPct)
+					if r1 == "" || r1 == "n/a" || r3 == "" || r3 == "n/a" || rw == "" || rw == "n/a" {
+						hasMissingReactions = true
+						break
+					}
+				}
+			}
+
+			if hasMissingReactions {
+				rCount, rErr := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
+				reactionBatch++
+				if rErr != nil {
+					log.Printf("portfolio sync: reactions failed for %s: %s", ticker, sanitizeLogError(rErr))
+					failures++
+				} else if rCount > 0 {
+					reactionTotal += rCount
+				}
+			}
+		}
+
+		if len(items) > maxBatch {
+			log.Printf("portfolio sync: batched %d of %d tickers for history, %d of %d for reactions (max %d per run). Run sync-all again for remaining tickers.",
+				historyBatch, len(items), reactionBatch, len(items), maxBatch)
+		}
+
+		log.Printf(
+			"portfolio sync completed: total=%d calendar_events=%d history_records=%d reaction_updates=%d failures=%d",
+			totalTickers, calendarUpdated, historyTotal, reactionTotal, failures,
+		)
 
 		http.Redirect(
 			w,
 			r,
-			fmt.Sprintf("/portfolio?bulk=done&calendar=%d", calendarUpdated),
+			fmt.Sprintf("/portfolio?bulk=done&total=%d&calendar=%d&history=%d&reactions=%d&failures=%d",
+				totalTickers, calendarUpdated, historyTotal, reactionTotal, failures),
 			http.StatusSeeOther,
 		)
 	})
@@ -254,7 +358,38 @@ func main() {
 
 	r.Post("/ticker/{ticker}/earnings/sync", func(w http.ResponseWriter, r *http.Request) {
 		ticker := strings.ToUpper(strings.TrimSpace(chi.URLParam(r, "ticker")))
-		http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+		if ticker == "" {
+			http.Error(w, "ticker is required", http.StatusBadRequest)
+			return
+		}
+		calCount, calErr := syncTickerCalendar(r, db, cfg, clients, earningsRepo, ticker)
+		if calErr != nil {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+			return
+		}
+		if calCount == 0 {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=calendar_empty", http.StatusSeeOther)
+			return
+		}
+		histCount, histErr := syncTickerHistory(r, db, cfg, clients, earningsRepo, ticker)
+		if histErr != nil {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+			return
+		}
+		if histCount == 0 {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=history_empty", http.StatusSeeOther)
+			return
+		}
+		reactCount, reactErr := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
+		if reactErr != nil {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
+			return
+		}
+		if reactCount == 0 {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=reactions_empty", http.StatusSeeOther)
+			return
+		}
+		http.Redirect(w, r, "/ticker/"+ticker+"?sync=reactions_success", http.StatusSeeOther)
 	})
 
 	r.Post("/ticker/{ticker}/earnings/sync-calendar", func(w http.ResponseWriter, r *http.Request) {
@@ -1084,11 +1219,11 @@ func hasReportedEPSValue(value string) bool {
 
 func hasReportedEPSActualValue(event earnings.Event) bool {
 	value := strings.TrimSpace(event.EPSActual)
-	if !hasReportedEPSValue(value) {
-		return false
+	if isZeroEPSValue(value) {
+		return epsFieldReportedInNotes(event.Notes, "actual")
 	}
 
-	if isZeroEPSValue(value) && !epsFieldReportedInNotes(event.Notes, "actual") {
+	if !hasReportedEPSValue(value) {
 		return false
 	}
 

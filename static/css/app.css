@@ -12,26 +12,23 @@
 }
 
 body {
-background:
-radial-gradient(circle at top left, rgba(56, 189, 248, 0.18), transparent 35%),
-radial-gradient(circle at top right, rgba(99, 102, 241, 0.16), transparent 35%),
-var(--bg);
+background: var(--bg);
 color: var(--text);
 min-height: 100vh;
 }
 
 main.container {
-max-width: 1120px;
-padding-top: 32px;
+max-width: 1220px;
+padding-top: 24px;
+margin: 0 auto;
 }
 
 .app-nav {
-background: rgba(16, 22, 36, 0.82);
+background: rgba(16, 22, 36, 0.92);
 border: 1px solid var(--border);
-border-radius: 18px;
-padding: 14px 18px;
-backdrop-filter: blur(12px);
-margin-bottom: 34px;
+border-radius: 10px;
+padding: 10px 18px;
+margin-bottom: 24px;
 }
 
 .brand {
@@ -57,11 +54,11 @@ margin-bottom: 28px;
 }
 
 .panel {
-background: linear-gradient(180deg, rgba(21, 29, 46, 0.92), rgba(16, 22, 36, 0.92));
+background: rgba(16, 22, 36, 0.88);
 border: 1px solid var(--border);
-border-radius: 22px;
-padding: 26px;
-box-shadow: 0 20px 80px rgba(0, 0, 0, 0.25);
+border-radius: 10px;
+padding: 18px;
+box-shadow: none;
 }
 
 .kicker {
@@ -92,8 +89,8 @@ margin-top: 24px;
 .stat-card {
 background: rgba(8, 11, 18, 0.55);
 border: 1px solid var(--border);
-border-radius: 16px;
-padding: 16px;
+border-radius: 10px;
+padding: 12px 14px;
 }
 
 .stat-label {
@@ -104,14 +101,14 @@ margin-bottom: 5px;
 
 .stat-value {
 color: var(--text);
-font-size: 1.35rem;
-font-weight: 800;
+font-size: 1.2rem;
+font-weight: 700;
 }
 
 .watchlist-grid {
 display: grid;
-grid-template-columns: 360px 1fr;
-gap: 22px;
+grid-template-columns: 300px 1fr;
+gap: 20px;
 align-items: start;
 }
 
@@ -126,21 +123,23 @@ color: #627089;
 }
 
 button {
-border-radius: 12px;
-font-weight: 700;
+border-radius: 8px;
+font-weight: 600;
+padding: 6px 14px;
+font-size: 0.875rem;
 }
 
 button.secondary {
-background: rgba(251, 113, 133, 0.12);
+background: transparent;
 border-color: rgba(251, 113, 133, 0.35);
 color: var(--danger);
-padding: 8px 12px;
+padding: 6px 12px;
 }
 
 .table-wrap {
 overflow: hidden;
 border: 1px solid var(--border);
-border-radius: 18px;
+border-radius: 10px;
 }
 
 table {
@@ -150,14 +149,16 @@ margin: 0;
 thead th {
 background: rgba(8, 11, 18, 0.72);
 color: var(--muted);
-font-size: 0.78rem;
+font-size: 0.75rem;
 text-transform: uppercase;
-letter-spacing: 0.08em;
+letter-spacing: 0.06em;
+padding: 8px 12px;
 }
 
 tbody td {
 color: var(--text);
 vertical-align: middle;
+padding: 8px 12px;
 }
 
 .ticker-pill {
@@ -167,14 +168,15 @@ border: 1px solid rgba(125, 211, 252, 0.35);
 background: rgba(125, 211, 252, 0.1);
 color: var(--accent);
 border-radius: 999px;
-padding: 5px 10px;
-font-weight: 800;
+padding: 4px 8px;
+font-weight: 600;
+font-size: 0.85rem;
 }
 
 .empty-state {
 border: 1px dashed var(--border);
-border-radius: 18px;
-padding: 26px;
+border-radius: 10px;
+padding: 18px;
 text-align: center;
 color: var(--muted);
 background: rgba(16, 22, 36, 0.48);
@@ -192,8 +194,8 @@ grid-template-columns: 1fr;
 border: 1px solid rgba(125, 211, 252, 0.35);
 background: rgba(125, 211, 252, 0.08);
 color: #bae6fd;
-border-radius: 14px;
-padding: 14px 18px;
+border-radius: 10px;
+padding: 12px 16px;
 margin-bottom: 18px;
 font-size: 0.9rem;
 }
@@ -202,7 +204,7 @@ textarea {
 background: rgba(8, 11, 18, 0.72) !important;
 border-color: var(--border) !important;
 color: var(--text) !important;
-min-height: 150px;
+min-height: 130px;
 resize: vertical;
 }
 
@@ -213,7 +215,7 @@ color: #627089;
 .watchlist-table-scroll {
 max-height: 620px;
 overflow-y: auto;
-border-radius: 18px;
+border-radius: 10px;
 }
 
 .watchlist-table-scroll thead th {
@@ -237,10 +239,12 @@ color: var(--muted);
 }
 
 .danger-button {
-width: 100%;
-margin-top: 0.75rem;
-border-color: rgba(255, 91, 122, 0.45) !important;
+width: auto;
+display: inline-block;
+margin-top: 0;
+border-color: rgba(255, 91, 122, 0.35) !important;
 color: #ff7894 !important;
+background: transparent !important;
 }
 
 .loading-overlay {
@@ -259,9 +263,9 @@ display: none;
 
 .loading-card {
 width: min(420px, calc(100vw - 2rem));
-padding: 2rem;
+padding: 1.5rem;
 border: 1px solid var(--border);
-border-radius: 24px;
+border-radius: 12px;
 background: rgba(8, 11, 18, 0.96);
 box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
 text-align: center;
@@ -298,14 +302,14 @@ overflow-x: auto;
 }
 
 .calendar-container {
-width: 1500px;
-max-width: none;
+max-width: 1220px;
+margin: 0 auto;
 }
 
 .calendar-table-scroll {
 max-height: none !important;
 overflow: visible !important;
-border-radius: 18px;
+border-radius: 10px;
 }
 
 .calendar-table {
@@ -331,9 +335,8 @@ overflow: visible !important;
 
 /* Calendar page layout: use page scroll, not inner table scroll */
 .calendar-container {
-width: 1500px !important;
-max-width: none !important;
-margin-inline: auto;
+max-width: 1220px !important;
+margin: 0 auto;
 }
 
 .calendar-container .panel {

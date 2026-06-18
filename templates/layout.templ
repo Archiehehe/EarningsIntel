@@ -175,7 +175,7 @@ No positions tracked yet. Add your first ticker from the form.
 for _, item := range items {
 <tr>
 <td><a class="ticker-pill" href={ "/ticker/" + item.Ticker }>{ item.Ticker }</a></td>
-<td>{ item.CompanyName }</td>
+			<td class="company-cell">{ item.CompanyName }</td>
 <td>
 <form method="post" action={ "/portfolio/" + fmt.Sprint(item.ID) + "/delete" }>
 <button type="submit" class="secondary">Delete</button>
