@@ -287,6 +287,9 @@ func ReportedEvents(events []earnings.Event) []earnings.Event {
 		}
 
 		if !IsEstimatedEvent(event) {
+			if allReactionsNA(event) {
+				continue
+			}
 			result = append(result, event)
 		}
 	}
@@ -296,6 +299,12 @@ func ReportedEvents(events []earnings.Event) []earnings.Event {
 	})
 
 	return result
+}
+
+func allReactionsNA(event earnings.Event) bool {
+	return isMissingValue(event.Reaction1DPct) &&
+		isMissingValue(event.Reaction3DPct) &&
+		isMissingValue(event.Reaction1WPct)
 }
 
 func IsEstimatedEvent(event earnings.Event) bool {

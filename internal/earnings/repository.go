@@ -3,8 +3,10 @@ package earnings
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -352,10 +354,15 @@ func DeduplicateUpcomingEvents(events []Event) []Event {
 		logDedupedEvents("upcoming earnings", upcoming, dedupedUpcoming)
 	}
 
-	sortReportedEventsDesc(reported)
+	dedupedReported := deduplicateReported(reported)
+	if len(dedupedReported) < len(reported) {
+		logDedupedEvents("reported earnings", reported, dedupedReported)
+	}
+
+	sortReportedEventsDesc(dedupedReported)
 	sortUpcomingEventsAsc(dedupedUpcoming)
 
-	return append(dedupedUpcoming, reported...)
+	return append(dedupedUpcoming, dedupedReported...)
 }
 
 func DeduplicateUpcomingPortfolioEvents(events []PortfolioEvent) []PortfolioEvent {
@@ -375,10 +382,15 @@ func DeduplicateUpcomingPortfolioEvents(events []PortfolioEvent) []PortfolioEven
 		logDedupedPortfolioEvents(upcoming, dedupedUpcoming)
 	}
 
-	sortReportedPortfolioEventsDesc(reported)
+	dedupedReported := deduplicateReportedPortfolio(reported)
+	if len(dedupedReported) < len(reported) {
+		logDedupedPortfolioEvents(reported, dedupedReported)
+	}
+
+	sortReportedPortfolioEventsDesc(dedupedReported)
 	sortUpcomingPortfolioEventsAsc(dedupedUpcoming)
 
-	return append(dedupedUpcoming, reported...)
+	return append(dedupedUpcoming, dedupedReported...)
 }
 
 type upcomingAdapter[T any] interface {
@@ -532,6 +544,410 @@ func mergeUpcomingMetadata[T any](best *T, members []T, adapter upcomingAdapter[
 		if !hasEPSValue(adapter.epsEstimate(*best)) && hasEPSValue(adapter.epsEstimate(member)) {
 			setUpcomingEPSEstimate(best, adapter.epsEstimate(member), adapter)
 		}
+	}
+}
+
+func deduplicateReported(events []Event) []Event {
+	if len(events) <= 1 {
+		return events
+	}
+
+	groups := map[string][]Event{}
+	groupOrder := []string{}
+
+	for _, event := range events {
+		key := reportedGroupKey(event)
+		if _, ok := groups[key]; !ok {
+			groupOrder = append(groupOrder, key)
+		}
+		groups[key] = append(groups[key], event)
+	}
+
+	result := make([]Event, 0, len(groups))
+	for _, key := range groupOrder {
+		group := groups[key]
+		if len(group) == 1 {
+			result = append(result, group[0])
+		} else {
+			result = append(result, selectBestReportedEvent(group))
+		}
+	}
+
+	return result
+}
+
+func deduplicateReportedPortfolio(events []PortfolioEvent) []PortfolioEvent {
+	if len(events) <= 1 {
+		return events
+	}
+
+	groups := map[string][]PortfolioEvent{}
+	groupOrder := []string{}
+
+	for _, event := range events {
+		key := reportedGroupKeyPortfolio(event)
+		if _, ok := groups[key]; !ok {
+			groupOrder = append(groupOrder, key)
+		}
+		groups[key] = append(groups[key], event)
+	}
+
+	result := make([]PortfolioEvent, 0, len(groups))
+	for _, key := range groupOrder {
+		group := groups[key]
+		if len(group) == 1 {
+			result = append(result, group[0])
+		} else {
+			result = append(result, selectBestReportedPortfolioEvent(group))
+		}
+	}
+
+	return result
+}
+
+func reportedGroupKey(event Event) string {
+	ticker := strings.ToUpper(event.Ticker)
+
+	year, qtr, ok := extractFiscalQuarter(event.Ticker, event.Quarter, event.EventDate)
+	if ok {
+		return fmt.Sprintf("%s|FQ%dY%d", ticker, qtr, year)
+	}
+
+	return ticker + "|" + event.EventDate
+}
+
+func reportedGroupKeyPortfolio(event PortfolioEvent) string {
+	ticker := strings.ToUpper(event.Ticker)
+
+	year, qtr, ok := extractFiscalQuarterFromEvent(event.Ticker, event.Quarter, event.EventDate)
+	if ok {
+		return fmt.Sprintf("%s|FQ%dY%d", ticker, qtr, year)
+	}
+
+	return ticker + "|" + event.EventDate
+}
+
+func extractFiscalQuarter(ticker string, quarterField string, eventDate string) (int, int, bool) {
+	if q, y, ok := parseQuarterField(quarterField); ok {
+		return q, y, true
+	}
+
+	date, err := time.Parse("2006-01-02", eventDate)
+	if err != nil {
+		return 0, 0, false
+	}
+
+	q, y := eventDateToFiscalQuarter(ticker, date)
+	return q, y, true
+}
+
+func extractFiscalQuarterFromEvent(ticker string, quarterField string, eventDate string) (int, int, bool) {
+	if q, y, ok := parseQuarterField(quarterField); ok {
+		return q, y, true
+	}
+
+	date, err := time.Parse("2006-01-02", eventDate)
+	if err != nil {
+		return 0, 0, false
+	}
+
+	q, y := eventDateToFiscalQuarter(ticker, date)
+	return q, y, true
+}
+
+func parseQuarterField(value string) (int, int, bool) {
+	value = strings.ToUpper(strings.TrimSpace(value))
+	if value == "" || value == "N/A" || value == "PENDING" || value == "UPCOMING" || value == "NULL" || value == "NONE" {
+		return 0, 0, false
+	}
+
+	if date, err := time.Parse("2006-01-02", value); err == nil {
+		q := (int(date.Month()) + 2) / 3
+		return q, date.Year(), true
+	}
+
+	cleaned := strings.ReplaceAll(value, "FY", " ")
+	cleaned = strings.ReplaceAll(cleaned, "-", " ")
+	fields := strings.Fields(cleaned)
+
+	for i, f := range fields {
+		if strings.HasPrefix(f, "Q") && len(f) >= 2 {
+			qStr := f[1:]
+			q, err := strconv.Atoi(qStr)
+			if err == nil && q >= 1 && q <= 4 {
+				for j, f2 := range fields {
+					if i != j && len(f2) == 4 {
+						y, err := strconv.Atoi(f2)
+						if err == nil && y >= 2000 && y <= 2100 {
+							return q, y, true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	for i, f := range fields {
+		if len(f) == 4 {
+			y, err := strconv.Atoi(f)
+			if err == nil && y >= 2000 && y <= 2100 {
+				for j, f2 := range fields {
+					if i != j && strings.HasPrefix(f2, "Q") && len(f2) >= 2 {
+						qStr := f2[1:]
+						q, err := strconv.Atoi(qStr)
+						if err == nil && q >= 1 && q <= 4 {
+							return q, y, true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return 0, 0, false
+}
+
+func eventDateToFiscalQuarter(ticker string, date time.Time) (int, int) {
+	fyEnd := fiscalYearEndMonth(ticker)
+	fyStartMonth := int(fyEnd)%12 + 1
+
+	month := int(date.Month())
+	offset := (month - fyStartMonth + 12) % 12
+	qtr := offset/3 + 1
+
+	fiscalYear := date.Year()
+	if month < fyStartMonth {
+		fiscalYear--
+	}
+
+	return qtr, fiscalYear
+}
+
+func fiscalYearEndMonth(ticker string) int {
+	switch strings.ToUpper(strings.TrimSpace(ticker)) {
+	case "BABA":
+		return 3
+	case "AAPL":
+		return 9
+	case "NVDA", "CRWD", "SNOW":
+		return 1
+	default:
+		return 12
+	}
+}
+
+func selectBestReportedEvent(events []Event) Event {
+	if len(events) == 1 {
+		return events[0]
+	}
+
+	bestIdx := 0
+	bestScore := scoreReportedEvent(events[0])
+	bestPriority := reportedProviderPriority(events[0].Notes)
+
+	for i := 1; i < len(events); i++ {
+		score := scoreReportedEvent(events[i])
+		priority := reportedProviderPriority(events[i].Notes)
+
+		if score > bestScore || (score == bestScore && priority > bestPriority) {
+			bestIdx = i
+			bestScore = score
+			bestPriority = priority
+		}
+	}
+
+	result := events[bestIdx]
+
+	for i, event := range events {
+		if i == bestIdx {
+			continue
+		}
+
+		if isMissingQuarter(result.Quarter) && !isMissingQuarter(event.Quarter) {
+			result.Quarter = event.Quarter
+		}
+
+		if !hasEPSValue(result.EPSEstimate) && hasEPSValue(event.EPSEstimate) {
+			result.EPSEstimate = event.EPSEstimate
+		}
+
+		if !hasEPSValue(result.EPSActual) && hasEPSValue(event.EPSActual) {
+			result.EPSActual = event.EPSActual
+		}
+
+		if !reactionValuePresent(result.Reaction1DPct) && reactionValuePresent(event.Reaction1DPct) {
+			result.ReactionPct = event.ReactionPct
+			result.Reaction1DPct = event.Reaction1DPct
+			result.Reaction3DPct = event.Reaction3DPct
+			result.Reaction1WPct = event.Reaction1WPct
+		} else {
+			if !reactionValuePresent(result.Reaction1DPct) && reactionValuePresent(event.Reaction1DPct) {
+				result.Reaction1DPct = event.Reaction1DPct
+				result.ReactionPct = event.ReactionPct
+			}
+			if !reactionValuePresent(result.Reaction3DPct) && reactionValuePresent(event.Reaction3DPct) {
+				result.Reaction3DPct = event.Reaction3DPct
+			}
+			if !reactionValuePresent(result.Reaction1WPct) && reactionValuePresent(event.Reaction1WPct) {
+				result.Reaction1WPct = event.Reaction1WPct
+			}
+		}
+
+		result.Notes = mergeReportedNotes(result.Notes, event.Notes)
+	}
+
+	return result
+}
+
+func selectBestReportedPortfolioEvent(events []PortfolioEvent) PortfolioEvent {
+	if len(events) == 1 {
+		return events[0]
+	}
+
+	bestIdx := 0
+	bestScore := scoreReportedPortfolioEvent(events[0])
+	bestPriority := reportedProviderPriority(events[0].Notes)
+
+	for i := 1; i < len(events); i++ {
+		score := scoreReportedPortfolioEvent(events[i])
+		priority := reportedProviderPriority(events[i].Notes)
+
+		if score > bestScore || (score == bestScore && priority > bestPriority) {
+			bestIdx = i
+			bestScore = score
+			bestPriority = priority
+		}
+	}
+
+	result := events[bestIdx]
+
+	for i, event := range events {
+		if i == bestIdx {
+			continue
+		}
+
+		if isMissingQuarter(result.Quarter) && !isMissingQuarter(event.Quarter) {
+			result.Quarter = event.Quarter
+		}
+
+		if !hasEPSValue(result.EPSEstimate) && hasEPSValue(event.EPSEstimate) {
+			result.EPSEstimate = event.EPSEstimate
+		}
+
+		if !hasEPSValue(result.EPSActual) && hasEPSValue(event.EPSActual) {
+			result.EPSActual = event.EPSActual
+		}
+
+		if !reactionValuePresent(result.Reaction1DPct) && reactionValuePresent(event.Reaction1DPct) {
+			result.Reaction1DPct = event.Reaction1DPct
+			result.Reaction3DPct = event.Reaction3DPct
+			result.Reaction1WPct = event.Reaction1WPct
+		} else {
+			if !reactionValuePresent(result.Reaction1DPct) && reactionValuePresent(event.Reaction1DPct) {
+				result.Reaction1DPct = event.Reaction1DPct
+			}
+			if !reactionValuePresent(result.Reaction3DPct) && reactionValuePresent(event.Reaction3DPct) {
+				result.Reaction3DPct = event.Reaction3DPct
+			}
+			if !reactionValuePresent(result.Reaction1WPct) && reactionValuePresent(event.Reaction1WPct) {
+				result.Reaction1WPct = event.Reaction1WPct
+			}
+		}
+
+		result.Notes = mergeReportedNotes(result.Notes, event.Notes)
+	}
+
+	return result
+}
+
+func scoreReportedEvent(event Event) int {
+	score := 0
+
+	if hasEPSValue(event.EPSActual) {
+		score += 8
+	}
+
+	if reactionValuePresent(event.Reaction1DPct) || reactionValuePresent(event.Reaction3DPct) || reactionValuePresent(event.Reaction1WPct) {
+		score += 4
+	}
+
+	if hasEPSValue(event.EPSEstimate) {
+		score += 2
+	}
+
+	if canonicalQuarter(event.Quarter) != "" {
+		score += 1
+	}
+
+	return score
+}
+
+func scoreReportedPortfolioEvent(event PortfolioEvent) int {
+	score := 0
+
+	if hasEPSValue(event.EPSActual) {
+		score += 8
+	}
+
+	if reactionValuePresent(event.Reaction1DPct) || reactionValuePresent(event.Reaction3DPct) || reactionValuePresent(event.Reaction1WPct) {
+		score += 4
+	}
+
+	if hasEPSValue(event.EPSEstimate) {
+		score += 2
+	}
+
+	if canonicalQuarter(event.Quarter) != "" {
+		score += 1
+	}
+
+	return score
+}
+
+func isMissingQuarter(value string) bool {
+	value = strings.TrimSpace(value)
+	return value == "" || strings.EqualFold(value, "n/a") || strings.EqualFold(value, "pending") || strings.EqualFold(value, "null") || strings.EqualFold(value, "none")
+}
+
+func reactionValuePresent(value string) bool {
+	value = strings.TrimSpace(value)
+	return value != "" && !strings.EqualFold(value, "n/a") && !strings.EqualFold(value, "pending")
+}
+
+func mergeReportedNotes(primary string, secondary string) string {
+	primary = strings.TrimSpace(primary)
+	secondary = strings.TrimSpace(secondary)
+
+	if secondary == "" || primary == secondary {
+		return primary
+	}
+	if primary == "" {
+		return secondary
+	}
+	if strings.Contains(primary, secondary) || strings.Contains(secondary, primary) {
+		return primary
+	}
+
+	return primary + " | " + secondary
+}
+
+func reportedProviderPriority(notes string) int {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	switch {
+	case strings.Contains(notes, "earningsapi"):
+		return 100
+	case strings.Contains(notes, "alpha vantage"):
+		return 90
+	case strings.Contains(notes, "api ninjas"):
+		return 80
+	case strings.Contains(notes, "twelve data"):
+		return 70
+	case strings.Contains(notes, "fmp"):
+		return 60
+	case strings.Contains(notes, "finnhub"):
+		return 10
+	default:
+		return 0
 	}
 }
 

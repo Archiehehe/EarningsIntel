@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"insider-earnings-tracker/internal/database"
 	"insider-earnings-tracker/internal/earnings"
 	"insider-earnings-tracker/internal/marketdata"
+	"insider-earnings-tracker/internal/tickeridentity"
 	"insider-earnings-tracker/internal/tickers"
 	"insider-earnings-tracker/internal/watchlist"
 	"insider-earnings-tracker/templates"
@@ -30,6 +33,9 @@ type earningsClients struct {
 	alphaCalendar         *marketdata.AlphaVantageCalendarClient
 	finnhubCalendar       *marketdata.FinnhubCalendarClient
 	prices                *marketdata.TwelveDataPriceClient
+	apiNinjasEarnings     *marketdata.APINinjasEarningsClient
+	earningsAPI           *marketdata.EarningsAPIClient
+	twelveEarnings        *marketdata.TwelveDataEarningsClient
 	securitiesDBInsiders  *marketdata.SecuritiesDBInsiderClient
 }
 
@@ -56,6 +62,9 @@ func main() {
 		alphaCalendar:         marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey),
 		finnhubCalendar:       marketdata.NewFinnhubCalendarClient(cfg.FinnhubAPIKey),
 		prices:                marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey),
+		apiNinjasEarnings:     marketdata.NewAPINinjasEarningsClient(cfg.APINinjasAPIKey),
+		earningsAPI:           marketdata.NewEarningsAPIClient(cfg.EarningsAPIKey),
+		twelveEarnings:        marketdata.NewTwelveDataEarningsClient(cfg.TwelveDataAPIKey),
 		securitiesDBInsiders:  marketdata.NewSecuritiesDBInsiderClient(),
 	}
 
@@ -485,46 +494,28 @@ func syncTickerHistory(
 
 	historyEvents := []earnings.Event{}
 
-	if cfg.FMPAPIKey != "" {
-		for _, candidate := range candidateSymbols(resolution, "fmp", ticker) {
-			fmpEvents, err := clients.fmp.FetchEarnings(r.Context(), candidate)
-			if err != nil {
-				log.Printf("provider attempt failed provider=fmp_earnings ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-				continue
-			}
-			if len(fmpEvents) == 0 {
-				log.Printf("provider attempt returned no history events provider=fmp_earnings ticker=%s candidate=%s", ticker, candidate)
-				continue
-			}
-			for i := range fmpEvents {
-				fmpEvents[i].Ticker = ticker
-				fmpEvents[i].Notes = appendProviderSymbolNote(fmpEvents[i].Notes, "FMP", candidate)
-			}
-			historyEvents = appendUniqueEvents(historyEvents, fmpEvents)
-			log.Printf("provider success provider=fmp_earnings ticker=%s candidate=%s events=%d", ticker, candidate, len(fmpEvents))
-			break
-		}
+	if cfg.AlphaVantageAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "alpha", "Alpha Vantage", clients.alpha, ticker))
 	}
 
-	if len(historyEvents) == 0 && cfg.AlphaVantageAPIKey != "" {
-		for _, candidate := range candidateSymbols(resolution, "alpha", ticker) {
-			alphaEvents, err := clients.alpha.FetchEarnings(r.Context(), candidate)
-			if err != nil {
-				log.Printf("provider attempt failed provider=alpha_earnings ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-				continue
-			}
-			if len(alphaEvents) == 0 {
-				log.Printf("provider attempt returned no history events provider=alpha_earnings ticker=%s candidate=%s", ticker, candidate)
-				continue
-			}
-			for i := range alphaEvents {
-				alphaEvents[i].Ticker = ticker
-				alphaEvents[i].Notes = appendProviderSymbolNote(alphaEvents[i].Notes, "Alpha Vantage", candidate)
-			}
-			historyEvents = appendUniqueEvents(historyEvents, alphaEvents)
-			log.Printf("provider success provider=alpha_earnings ticker=%s candidate=%s events=%d", ticker, candidate, len(alphaEvents))
-			break
-		}
+	if cfg.APINinjasAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "api_ninjas", "API Ninjas", clients.apiNinjasEarnings, ticker))
+	}
+
+	if cfg.FinnhubAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchFinnhubHistoryEvents(r, resolution, clients, ticker))
+	}
+
+	if cfg.EarningsAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "earningsapi", "EarningsAPI", clients.earningsAPI, ticker))
+	}
+
+	if cfg.TwelveDataAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "twelvedata", "Twelve Data", clients.twelveEarnings, ticker))
+	}
+
+	if cfg.FMPAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "fmp", "FMP", clients.fmp, ticker))
 	}
 
 	if len(historyEvents) == 0 {
@@ -539,6 +530,87 @@ func syncTickerHistory(
 	}
 
 	return len(historyEvents), nil
+}
+
+type earningsHistoryClient interface {
+	FetchEarnings(ctx context.Context, ticker string) ([]earnings.Event, error)
+}
+
+func fetchHistoryProviderEvents(
+	ctx context.Context,
+	resolution tickeridentity.Resolution,
+	provider string,
+	displayName string,
+	client earningsHistoryClient,
+	ticker string,
+) []earnings.Event {
+	if client == nil {
+		return nil
+	}
+
+	for _, candidate := range rawFirstCandidateSymbols(resolution, provider, ticker) {
+		events, err := client.FetchEarnings(ctx, candidate)
+		if err != nil {
+			log.Printf("provider attempt failed provider=%s_earnings ticker=%s candidate=%s error=%s", provider, ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+
+		if len(events) == 0 {
+			log.Printf("provider attempt returned no history events provider=%s_earnings ticker=%s candidate=%s", provider, ticker, candidate)
+			continue
+		}
+
+		for i := range events {
+			events[i].Ticker = ticker
+			events[i].Notes = appendProviderSymbolNote(events[i].Notes, displayName, candidate)
+		}
+
+		log.Printf("provider success provider=%s_earnings ticker=%s candidate=%s events=%d", provider, ticker, candidate, len(events))
+		return events
+	}
+
+	return nil
+}
+
+func fetchFinnhubHistoryEvents(
+	r *http.Request,
+	resolution tickeridentity.Resolution,
+	clients earningsClients,
+	ticker string,
+) []earnings.Event {
+	if clients.finnhubCalendar == nil {
+		return nil
+	}
+
+	now := time.Now()
+	from := now.AddDate(-3, 0, 0).Format("2006-01-02")
+	to := now.AddDate(0, 1, 0).Format("2006-01-02")
+
+	events, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
+	if err != nil {
+		log.Printf("provider attempt failed provider=finnhub_history ticker=%s error=%s", ticker, sanitizeLogError(err))
+		return nil
+	}
+
+	candidates := candidateSet(rawFirstCandidateSymbols(resolution, "finnhub", ticker))
+	filtered := []earnings.Event{}
+	for _, event := range events {
+		symbol := strings.ToUpper(strings.TrimSpace(event.Ticker))
+		if !candidates[symbol] {
+			continue
+		}
+
+		event.Ticker = ticker
+		event.Notes = appendProviderSymbolNote(event.Notes, "Finnhub", symbol)
+		filtered = append(filtered, event)
+	}
+
+	log.Printf("provider success provider=finnhub_history ticker=%s events=%d", ticker, len(filtered))
+	return filtered
+}
+
+func rawFirstCandidateSymbols(resolution tickeridentity.Resolution, provider string, ticker string) []string {
+	return uniqueSymbols(append([]string{strings.ToUpper(strings.TrimSpace(ticker))}, candidateSymbols(resolution, provider, ticker)...))
 }
 
 func syncTickerReactions(
@@ -609,6 +681,14 @@ func syncTickerReactions(
 		updated++
 	}
 
+	stooqPoints, _ := fetchStooqReactionFallback(r.Context(), resolution, ticker)
+	if len(stooqPoints) > 0 {
+		filled := fillMissingReportedReactionsFromPrices(events, stooqPoints)
+		if filled > 0 {
+			log.Printf("stooq fallback filled reactions for %d events for %s", filled, ticker)
+		}
+	}
+
 	fillMissingReactions(events)
 
 	if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
@@ -620,6 +700,143 @@ func syncTickerReactions(
 	return updated, nil
 }
 
+func hasMissingReportedReactions(events []earnings.Event) bool {
+	today := time.Now().Truncate(24 * time.Hour)
+
+	for _, event := range events {
+		eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(event.EventDate))
+		if err != nil || eventDate.After(today) {
+			continue
+		}
+
+		if isMissingReaction(event.Reaction1DPct) ||
+			isMissingReaction(event.Reaction3DPct) ||
+			isMissingReaction(event.Reaction1WPct) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func fillMissingReportedReactionsFromPrices(events []earnings.Event, points []marketdata.PricePoint) int {
+	filled := 0
+	today := time.Now().Truncate(24 * time.Hour)
+
+	for i := range events {
+		eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(events[i].EventDate))
+		if err != nil || eventDate.After(today) {
+			continue
+		}
+
+		if !isMissingReaction(events[i].Reaction1DPct) &&
+			!isMissingReaction(events[i].Reaction3DPct) &&
+			!isMissingReaction(events[i].Reaction1WPct) {
+			continue
+		}
+
+		reactions := marketdata.CalculateReactions(points, events[i].EventDate)
+
+		rowFilled := false
+
+		if isMissingReaction(events[i].Reaction1DPct) && !isMissingReaction(reactions.OneDay) {
+			events[i].Reaction1DPct = reactions.OneDay
+			events[i].ReactionPct = reactions.OneDay
+			rowFilled = true
+		}
+
+		if isMissingReaction(events[i].Reaction3DPct) && !isMissingReaction(reactions.ThreeDay) {
+			events[i].Reaction3DPct = reactions.ThreeDay
+			rowFilled = true
+		}
+
+		if isMissingReaction(events[i].Reaction1WPct) && !isMissingReaction(reactions.OneWeek) {
+			events[i].Reaction1WPct = reactions.OneWeek
+			rowFilled = true
+		}
+
+		if rowFilled {
+			filled++
+		}
+	}
+
+	return filled
+}
+func fetchStooqReactionFallback(
+	ctx context.Context,
+	resolution tickeridentity.Resolution,
+	ticker string,
+) ([]marketdata.PricePoint, string) {
+	for _, candidate := range rawFirstCandidateSymbols(resolution, "stooq", ticker) {
+		points, err := marketdata.FetchStooqDailyPrices(ctx, candidate)
+		if err != nil {
+			log.Printf("provider attempt failed provider=stooq_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+		if len(points) == 0 {
+			log.Printf("provider attempt returned no prices provider=stooq_reactions ticker=%s candidate=%s", ticker, candidate)
+			continue
+		}
+
+		log.Printf("provider success provider=stooq_reactions ticker=%s candidate=%s prices=%d", ticker, candidate, len(points))
+		return points, candidate
+	}
+
+	return nil, ""
+}
+
+func isMissingReaction(value string) bool {
+	value = strings.TrimSpace(value)
+	return value == "" ||
+		strings.EqualFold(value, "n/a") ||
+		strings.EqualFold(value, "pending")
+}
+func fetchReactionPricePoints(
+	ctx context.Context,
+	resolution tickeridentity.Resolution,
+	clients earningsClients,
+	ticker string,
+) ([]marketdata.PricePoint, string, error) {
+	var lastErr error
+
+	for _, candidate := range rawFirstCandidateSymbols(resolution, "twelvedata", ticker) {
+		points, err := clients.prices.FetchDailyPrices(ctx, candidate)
+		if err != nil {
+			lastErr = err
+			log.Printf("provider attempt failed provider=twelvedata_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+		if len(points) == 0 {
+			log.Printf("provider attempt returned no prices provider=twelvedata_reactions ticker=%s candidate=%s", ticker, candidate)
+			continue
+		}
+
+		log.Printf("provider success provider=twelvedata_reactions ticker=%s candidate=%s prices=%d", ticker, candidate, len(points))
+		return points, candidate, nil
+	}
+
+	for _, candidate := range rawFirstCandidateSymbols(resolution, "stooq", ticker) {
+		points, err := marketdata.FetchStooqDailyPrices(ctx, candidate)
+		if err != nil {
+			lastErr = err
+			log.Printf("provider attempt failed provider=stooq_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+		if len(points) == 0 {
+			log.Printf("provider attempt returned no prices provider=stooq_reactions ticker=%s candidate=%s", ticker, candidate)
+			continue
+		}
+
+		log.Printf("provider success provider=stooq_reactions ticker=%s candidate=%s prices=%d", ticker, candidate, len(points))
+		return points, candidate, nil
+	}
+
+	if lastErr != nil {
+		return nil, "", lastErr
+	}
+
+	return nil, "", nil
+}
 func syncTickerEarnings(
 	r *http.Request,
 	db *sql.DB,
@@ -821,13 +1038,13 @@ func eventKey(event earnings.Event) string {
 }
 
 func shouldReplaceEvent(current earnings.Event, candidate earnings.Event) bool {
-	currentActual := strings.ToLower(strings.TrimSpace(current.EPSActual))
-	candidateActual := strings.ToLower(strings.TrimSpace(candidate.EPSActual))
+	currentRealActual := hasReportedEPSActualValue(current)
+	candidateRealActual := hasReportedEPSActualValue(candidate)
+	if currentRealActual != candidateRealActual {
+		return candidateRealActual
+	}
 
-	currentIsWeak := currentActual == "" || currentActual == "pending" || currentActual == "n/a"
-	candidateIsReal := candidateActual != "" && candidateActual != "pending" && candidateActual != "n/a"
-
-	return currentIsWeak && candidateIsReal
+	return earningsHistoryProviderPriority(candidate.Notes) > earningsHistoryProviderPriority(current.Notes)
 }
 
 func mergeEventFields(primary earnings.Event, secondary earnings.Event) earnings.Event {
@@ -841,7 +1058,7 @@ func mergeEventFields(primary earnings.Event, secondary earnings.Event) earnings
 		merged.EPSEstimate = secondary.EPSEstimate
 	}
 
-	if !hasReportedEPSValue(merged.EPSActual) && hasReportedEPSValue(secondary.EPSActual) {
+	if !hasReportedEPSActualValue(merged) && hasReportedEPSActualValue(secondary) {
 		merged.EPSActual = secondary.EPSActual
 	}
 
@@ -850,16 +1067,83 @@ func mergeEventFields(primary earnings.Event, secondary earnings.Event) earnings
 	merged.Reaction3DPct = preferReactionValue(merged.Reaction3DPct, secondary.Reaction3DPct)
 	merged.Reaction1WPct = preferReactionValue(merged.Reaction1WPct, secondary.Reaction1WPct)
 
-	if strings.TrimSpace(merged.Notes) == "" && strings.TrimSpace(secondary.Notes) != "" {
-		merged.Notes = secondary.Notes
-	}
+	merged.Notes = mergeEventNotes(merged.Notes, secondary.Notes)
 
 	return merged
 }
 
 func hasReportedEPSValue(value string) bool {
 	value = strings.TrimSpace(value)
-	return value != "" && !strings.EqualFold(value, "n/a") && !strings.EqualFold(value, "pending")
+	return value != "" &&
+		!strings.EqualFold(value, "n/a") &&
+		!strings.EqualFold(value, "pending") &&
+		!strings.EqualFold(value, "null") &&
+		!strings.EqualFold(value, "none") &&
+		!isZeroEPSValue(value)
+}
+
+func hasReportedEPSActualValue(event earnings.Event) bool {
+	value := strings.TrimSpace(event.EPSActual)
+	if !hasReportedEPSValue(value) {
+		return false
+	}
+
+	if isZeroEPSValue(value) && !epsFieldReportedInNotes(event.Notes, "actual") {
+		return false
+	}
+
+	return true
+}
+
+func isZeroEPSValue(value string) bool {
+	parsed, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil {
+		return value == "0" || value == "0.0" || value == "0.00" || value == "+0.00" || value == "-0.00"
+	}
+	return parsed == 0
+}
+
+func epsFieldReportedInNotes(notes string, field string) bool {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	field = strings.ToLower(strings.TrimSpace(field))
+	return strings.Contains(notes, "eps "+field+" reported")
+}
+
+func mergeEventNotes(primary string, secondary string) string {
+	primary = strings.TrimSpace(primary)
+	secondary = strings.TrimSpace(secondary)
+
+	if secondary == "" {
+		return primary
+	}
+	if primary == "" {
+		return secondary
+	}
+	if strings.Contains(primary, secondary) {
+		return primary
+	}
+
+	return primary + " | " + secondary
+}
+
+func earningsHistoryProviderPriority(notes string) int {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	switch {
+	case strings.Contains(notes, "earningsapi"):
+		return 100
+	case strings.Contains(notes, "alpha vantage"):
+		return 90
+	case strings.Contains(notes, "api ninjas"):
+		return 80
+	case strings.Contains(notes, "twelve data"):
+		return 70
+	case strings.Contains(notes, "fmp"):
+		return 60
+	case strings.Contains(notes, "finnhub"):
+		return 10
+	default:
+		return 0
+	}
 }
 
 func preferReactionValue(current string, candidate string) string {
