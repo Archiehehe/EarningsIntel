@@ -1,0 +1,1 @@
+library(shiny); options(shiny.error = function() { cat(as.character(Sys.time()), '- SHINY ERROR:', geterrmessage(), '\n'); traceback(3) }); shiny::runApp('.', port=3838, launch.browser=FALSE, quiet=FALSE)

@@ -1,0 +1,12 @@
+data
+work
+outputs
+app_out.log
+app_err.log
+.Rhistory
+.RData
+.Renviron
+.env
+.git
+.agents
+.codex
