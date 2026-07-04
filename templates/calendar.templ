@@ -20,7 +20,7 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <li>
 <div class="brand-stack">
 <strong class="brand">Earnings Intel</strong>
-<span>Earnings, insider activity & catalyst intelligence</span>
+<span>Earnings and insider intelligence</span>
 </div>
 </li>
 </ul>
@@ -28,13 +28,14 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <li><a class="nav-link" href="/">Home</a></li>
 <li><a class="nav-link" href="/portfolio">Portfolio</a></li>
 <li><a class="nav-link" href="/calendar">Calendar</a></li>
+<li><a class="nav-link" href="/insiders">Insiders</a></li>
 </ul>
 </nav>
 
 <section class="panel">
 <div class="kicker">Portfolio Calendar</div>
 <h1>Earnings across your portfolio</h1>
-<p>Estimated upcoming earnings dates and recently reported events from your synced portfolio data.</p>
+<p>One next upcoming earning and one latest reported earning per portfolio stock.</p>
 
 <div class="stat-grid">
 <div class="stat-card">
@@ -42,12 +43,12 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <div class="stat-value">{ len(upcomingEvents) }</div>
 </div>
 <div class="stat-card">
-<div class="stat-label">Past 60 Days</div>
+<div class="stat-label">Latest Reported</div>
 <div class="stat-value">{ len(pastEvents) }</div>
 </div>
 <div class="stat-card">
-<div class="stat-label">Portfolio</div>
-<div class="stat-value">Synced</div>
+<div class="stat-label">Next 14 Days</div>
+<div class="stat-value">{ NextNDaysEventsSummary(upcomingEvents, 14) }</div>
 </div>
 </div>
 </section>
@@ -56,7 +57,7 @@ templ PortfolioCalendarPage(pastEvents []earnings.PortfolioEvent, upcomingEvents
 <div class="panel-header compact-header">
 <div>
 <h3>Upcoming earnings</h3>
-<p>Estimated future earnings dates found across your portfolio.</p>
+<p>Next known upcoming earnings date per portfolio stock, with source confidence shown.</p>
 </div>
 </div>
 
@@ -73,7 +74,7 @@ No upcoming earnings found yet. Refresh the earnings calendar from the portfolio
 <div class="panel-header compact-header">
 <div>
 <h3>
-Past 60 days
+Latest reported
 <span class="info-tooltip" tabindex="0">
 i
 <span class="tooltip-card">
@@ -81,7 +82,7 @@ i
 </span>
 </span>
 </h3>
-<p>Recently reported earnings with post-event reactions where available.</p>
+<p>The latest reported earnings event for each portfolio stock, with reactions where available.</p>
 </div>
 </div>
 
@@ -93,6 +94,58 @@ No recent earnings found yet. Sync individual tickers or refresh the calendar.
 @pastEventTable(pastEvents)
 }
 </section>
+<script>
+(() => {
+	const parseCellValue = (row, column, type) => {
+		const text = (row.cells[column]?.innerText || "").trim();
+		if (type === "date") {
+			const value = Date.parse(text);
+			return Number.isNaN(value) ? 0 : value;
+		}
+		if (type === "number") {
+			const cleaned = text.replace(/[$,%]/g, "").replace(/,/g, "").trim();
+			const value = Number.parseFloat(cleaned);
+			return Number.isNaN(value) ? Number.NEGATIVE_INFINITY : value;
+		}
+		return text.toLowerCase();
+	};
+
+	document.querySelectorAll("[data-sort-table]").forEach((table) => {
+		table.querySelectorAll(".sort-header").forEach((button) => {
+			button.addEventListener("click", () => {
+				const column = Number.parseInt(button.dataset.sortColumn || "0", 10);
+				const type = button.dataset.sortType || "text";
+				const currentDirection = button.dataset.sortDirection === "asc" ? "desc" : "asc";
+				const tbody = table.tBodies[0];
+				if (!tbody) {
+					return;
+				}
+
+				table.querySelectorAll(".sort-header").forEach((other) => {
+					other.dataset.sortDirection = "";
+					other.removeAttribute("aria-sort");
+				});
+				button.dataset.sortDirection = currentDirection;
+				button.setAttribute("aria-sort", currentDirection === "asc" ? "ascending" : "descending");
+
+				const rows = Array.from(tbody.rows);
+				rows.sort((left, right) => {
+					const leftValue = parseCellValue(left, column, type);
+					const rightValue = parseCellValue(right, column, type);
+					if (leftValue < rightValue) {
+						return currentDirection === "asc" ? -1 : 1;
+					}
+					if (leftValue > rightValue) {
+						return currentDirection === "asc" ? 1 : -1;
+					}
+					return 0;
+				});
+				rows.forEach((row) => tbody.appendChild(row));
+			});
+		});
+	});
+})();
+</script>
 </main>
 </body>
 </html>
@@ -100,14 +153,13 @@ No recent earnings found yet. Sync individual tickers or refresh the calendar.
 
 templ upcomingEventTable(events []earnings.PortfolioEvent) {
 <div class="calendar-table-wrap">
-<table class="calendar-table upcoming-table">
+<table class="calendar-table upcoming-table" data-sort-table>
 <thead>
 <tr>
-<th>Estimated Date</th>
-<th>Ticker</th>
-<th>Company</th>
-<th>Fiscal Quarter</th>
-<th>EPS Estimate</th>
+<th><button type="button" class="sort-header" data-sort-column="0" data-sort-type="date">Date</button></th>
+<th><button type="button" class="sort-header" data-sort-column="1" data-sort-type="text">Ticker</button></th>
+<th><button type="button" class="sort-header" data-sort-column="2" data-sort-type="text">Company</button></th>
+<th><button type="button" class="sort-header" data-sort-column="3" data-sort-type="number">EPS Estimate</button></th>
 </tr>
 </thead>
 <tbody>
@@ -116,7 +168,6 @@ for _, event := range events {
 <td>{ event.EventDate }</td>
 <td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
 <td class="company-cell" title={ event.CompanyName }>{ event.CompanyName }</td>
-<td>{ FiscalQuarterLabelForEvent(event.Ticker, event.Quarter, event.EventDate) }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 </tr>
 }
@@ -127,18 +178,17 @@ for _, event := range events {
 
 templ pastEventTable(events []earnings.PortfolioEvent) {
 <div class="calendar-table-wrap">
-<table class="calendar-table past-table">
+<table class="calendar-table past-table" data-sort-table>
 <thead>
 <tr>
-<th>Date</th>
-<th>Ticker</th>
-<th>Company</th>
-<th>Fiscal Quarter</th>
-<th>Estimate</th>
-<th>Actual</th>
-<th>1D</th>
-<th>3D</th>
-<th>1W</th>
+<th><button type="button" class="sort-header" data-sort-column="0" data-sort-type="date">Date</button></th>
+<th><button type="button" class="sort-header" data-sort-column="1" data-sort-type="text">Ticker</button></th>
+<th><button type="button" class="sort-header" data-sort-column="2" data-sort-type="text">Company</button></th>
+<th><button type="button" class="sort-header" data-sort-column="3" data-sort-type="number">Estimate</button></th>
+<th><button type="button" class="sort-header" data-sort-column="4" data-sort-type="number">Actual</button></th>
+<th><button type="button" class="sort-header" data-sort-column="5" data-sort-type="number">1D</button></th>
+<th><button type="button" class="sort-header" data-sort-column="6" data-sort-type="number">3D</button></th>
+<th><button type="button" class="sort-header" data-sort-column="7" data-sort-type="number">1W</button></th>
 </tr>
 </thead>
 <tbody>
@@ -147,7 +197,6 @@ for _, event := range events {
 <td>{ event.EventDate }</td>
 <td><a class="ticker-pill" href={ "/ticker/" + event.Ticker }>{ event.Ticker }</a></td>
 <td class="company-cell" title={ event.CompanyName }>{ event.CompanyName }</td>
-<td>{ FiscalQuarterLabelForEvent(event.Ticker, event.Quarter, event.EventDate) }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSActual, event.Notes, "actual") }</td>
 <td class={ "numeric-cell " + ReactionClass(event.Reaction1DPct) }>{ DisplayValue(event.Reaction1DPct) }</td>

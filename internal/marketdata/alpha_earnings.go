@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,13 +26,12 @@ type alphaEarningsResponse struct {
 }
 
 type alphaQuarterlyEarning struct {
-	FiscalDateEnding string `json:"fiscalDateEnding"`
-	ReportedDate     string `json:"reportedDate"`
-	ReportedEPS      string `json:"reportedEPS"`
-	EstimatedEPS     string `json:"estimatedEPS"`
-	Surprise         string `json:"surprise"`
-	SurprisePct      string `json:"surprisePercentage"`
-	ReportTime       string `json:"reportTime"`
+	ReportedDate string `json:"reportedDate"`
+	ReportedEPS  string `json:"reportedEPS"`
+	EstimatedEPS string `json:"estimatedEPS"`
+	Surprise     string `json:"surprise"`
+	SurprisePct  string `json:"surprisePercentage"`
+	ReportTime   string `json:"reportTime"`
 }
 
 func NewAlphaVantageEarningsClient(apiKey string) *AlphaVantageEarningsClient {
@@ -94,25 +92,21 @@ func (c *AlphaVantageEarningsClient) FetchEarnings(ctx context.Context, ticker s
 	}
 
 	limit := len(data.QuarterlyEarnings)
-	if limit > 8 {
-		limit = 8
+	if limit > 12 {
+		limit = 12
 	}
 
 	events := make([]earnings.Event, 0, limit)
 
 	for _, row := range data.QuarterlyEarnings[:limit] {
 		date := strings.TrimSpace(row.ReportedDate)
-		if date == "" || strings.EqualFold(date, "none") {
-			date = strings.TrimSpace(row.FiscalDateEnding)
-		}
 
-		estimate, estimateValid := cleanAlphaEPSValue(row.EstimatedEPS, "estimate", ticker, date)
-		actual, actualValid := cleanAlphaEPSValue(row.ReportedEPS, "actual", ticker, date)
+		estimate, estimateValid := cleanAlphaEPSValue(row.EstimatedEPS)
+		actual, actualValid := cleanAlphaEPSValue(row.ReportedEPS)
 
 		event := earnings.Event{
 			Ticker:      ticker,
 			EventDate:   date,
-			Quarter:     row.FiscalDateEnding,
 			EPSEstimate: estimate,
 			EPSActual:   actual,
 			ReactionPct: "pending",
@@ -125,11 +119,10 @@ func (c *AlphaVantageEarningsClient) FetchEarnings(ctx context.Context, ticker s
 	return events, nil
 }
 
-func cleanAlphaEPSValue(value string, field string, ticker string, eventDate string) (string, bool) {
+func cleanAlphaEPSValue(value string) (string, bool) {
 	value = strings.TrimSpace(value)
 
 	if value == "" || strings.EqualFold(value, "none") {
-		log.Printf("EPS %s treated as missing provider=alpha_earnings ticker=%s date=%s", field, ticker, eventDate)
 		return "n/a", false
 	}
 

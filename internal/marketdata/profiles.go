@@ -13,6 +13,7 @@ import (
 type TickerProfile struct {
 	Symbol          string
 	CompanyName     string
+	WebsiteURL      string
 	Exchange        string
 	Country         string
 	Currency        string
@@ -72,6 +73,7 @@ func (c *AlphaVantagePriceTargetClient) FetchProfile(ctx context.Context, ticker
 	profile := TickerProfile{
 		Symbol:          symbol,
 		CompanyName:     strings.TrimSpace(payload.Name),
+		WebsiteURL:      strings.TrimSpace(payload.OfficialSite),
 		Exchange:        strings.TrimSpace(payload.Exchange),
 		Country:         strings.TrimSpace(payload.Country),
 		Currency:        strings.TrimSpace(payload.Currency),
@@ -87,13 +89,14 @@ func (c *AlphaVantagePriceTargetClient) FetchProfile(ctx context.Context, ticker
 }
 
 type alphaVantageProfileResponse struct {
-	Symbol      string `json:"Symbol"`
-	Name        string `json:"Name"`
-	Exchange    string `json:"Exchange"`
-	Currency    string `json:"Currency"`
-	Country     string `json:"Country"`
-	AssetType   string `json:"AssetType"`
-	Description string `json:"Description"`
+	Symbol       string `json:"Symbol"`
+	Name         string `json:"Name"`
+	Exchange     string `json:"Exchange"`
+	Currency     string `json:"Currency"`
+	Country      string `json:"Country"`
+	AssetType    string `json:"AssetType"`
+	Description  string `json:"Description"`
+	OfficialSite string `json:"OfficialSite"`
 }
 
 func (c *FMPPriceTargetClient) FetchProfile(ctx context.Context, ticker string) (TickerProfile, []TickerAlias, error) {
@@ -146,6 +149,7 @@ func (c *FMPPriceTargetClient) FetchProfile(ctx context.Context, ticker string) 
 	profile := TickerProfile{
 		Symbol:          symbol,
 		CompanyName:     companyName,
+		WebsiteURL:      firstMapString(row, "website", "webSite", "url"),
 		Exchange:        firstMapString(row, "exchangeShortName", "exchange", "exchangeName"),
 		Country:         country,
 		Currency:        firstMapString(row, "currency"),
@@ -255,6 +259,7 @@ func (c *FinnhubPriceTargetClient) FetchProfile(ctx context.Context, ticker stri
 	profile := TickerProfile{
 		Symbol:          symbol,
 		CompanyName:     strings.TrimSpace(payload.Name),
+		WebsiteURL:      strings.TrimSpace(payload.WebURL),
 		Exchange:        strings.TrimSpace(payload.Exchange),
 		Country:         strings.TrimSpace(payload.Country),
 		Currency:        strings.TrimSpace(payload.Currency),
@@ -276,6 +281,7 @@ type finnhubProfileResponse struct {
 	Name           string `json:"name"`
 	Ticker         string `json:"ticker"`
 	ShareClassFIGI string `json:"shareClassFIGI"`
+	WebURL         string `json:"weburl"`
 }
 
 func (c *FinnhubPriceTargetClient) SearchSymbols(ctx context.Context, ticker string) ([]TickerAlias, error) {

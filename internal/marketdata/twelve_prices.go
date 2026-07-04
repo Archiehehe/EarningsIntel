@@ -63,7 +63,7 @@ func (c *TwelveDataPriceClient) FetchDailyPrices(ctx context.Context, ticker str
 
 	endpoint := "https://api.twelvedata.com/time_series?symbol=" +
 		url.QueryEscape(ticker) +
-		"&interval=1day&outputsize=800&apikey=" +
+		"&interval=1day&outputsize=5000&apikey=" +
 		url.QueryEscape(c.apiKey)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)

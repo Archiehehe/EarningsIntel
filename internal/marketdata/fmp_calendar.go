@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,17 +28,32 @@ func NewFMPEarningsCalendarClient(apiKey string) *FMPEarningsCalendarClient {
 
 func (c *FMPEarningsCalendarClient) FetchCalendarEarnings(ctx context.Context, ticker string) ([]earnings.Event, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
-
 	if ticker == "" {
 		return nil, fmt.Errorf("ticker is required")
 	}
 
+	from := time.Now().Format("2006-01-02")
+	to := time.Now().AddDate(0, 0, 60).Format("2006-01-02")
+
+	return c.fetchCalendar(ctx, ticker, from, to)
+}
+
+func (c *FMPEarningsCalendarClient) FetchCalendar(ctx context.Context, from string, to string) ([]earnings.Event, error) {
+	return c.fetchCalendar(ctx, "", from, to)
+}
+
+func (c *FMPEarningsCalendarClient) fetchCalendar(ctx context.Context, ticker string, from string, to string) ([]earnings.Event, error) {
 	if c.apiKey == "" {
 		return nil, fmt.Errorf("FMP_API_KEY is missing")
 	}
 
-	from := time.Now().AddDate(0, -2, 0).Format("2006-01-02")
-	to := time.Now().AddDate(1, 0, 0).Format("2006-01-02")
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	if strings.TrimSpace(from) == "" {
+		from = time.Now().Format("2006-01-02")
+	}
+	if strings.TrimSpace(to) == "" {
+		to = time.Now().AddDate(0, 0, 60).Format("2006-01-02")
+	}
 
 	endpoint := "https://financialmodelingprep.com/stable/earnings-calendar?apikey=" +
 		url.QueryEscape(c.apiKey) +
@@ -72,7 +86,10 @@ func (c *FMPEarningsCalendarClient) FetchCalendarEarnings(ctx context.Context, t
 
 	for _, row := range rows {
 		symbol := strings.ToUpper(firstMapString(row, "symbol", "ticker"))
-		if symbol != ticker {
+		if ticker != "" && symbol != ticker {
+			continue
+		}
+		if symbol == "" {
 			continue
 		}
 
@@ -83,35 +100,27 @@ func (c *FMPEarningsCalendarClient) FetchCalendarEarnings(ctx context.Context, t
 
 		epsEstimate := firstMapString(row, "epsEstimated", "eps_estimated", "estimatedEPS", "epsEstimate")
 		epsActual := firstMapString(row, "eps", "epsActual", "eps_actual")
-		period := firstMapString(row, "period", "fiscalDateEnding", "fiscal_date_ending")
 		estimateReported := epsEstimate != ""
 		actualReported := epsActual != ""
 
 		if epsEstimate == "" {
-			log.Printf("EPS estimate treated as missing provider=fmp_calendar ticker=%s date=%s", ticker, eventDate)
 			epsEstimate = "n/a"
 		}
 
 		if epsActual == "" {
-			log.Printf("EPS actual treated as missing provider=fmp_calendar ticker=%s date=%s", ticker, eventDate)
 			epsActual = "n/a"
 		}
 
-		if period == "" {
-			period = "upcoming"
-		}
-
 		events = append(events, earnings.Event{
-			Ticker:        ticker,
+			Ticker:        symbol,
 			EventDate:     eventDate,
-			Quarter:       period,
 			EPSEstimate:   epsEstimate,
 			EPSActual:     epsActual,
 			ReactionPct:   "n/a",
 			Reaction1DPct: "n/a",
 			Reaction3DPct: "n/a",
 			Reaction1WPct: "n/a",
-			Notes:         epsStateNotes("Upcoming: FMP earnings calendar", estimateReported, actualReported),
+			Notes:         epsStateNotes("Upcoming: FMP earnings calendar | source_confidence=estimated", estimateReported, actualReported),
 		})
 	}
 

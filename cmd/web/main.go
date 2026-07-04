@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"insider-earnings-tracker/internal/config"
 	"insider-earnings-tracker/internal/database"
 	"insider-earnings-tracker/internal/earnings"
 	"insider-earnings-tracker/internal/marketdata"
+	"insider-earnings-tracker/internal/tickerclass"
 	"insider-earnings-tracker/internal/tickeridentity"
 	"insider-earnings-tracker/internal/tickers"
 	"insider-earnings-tracker/internal/watchlist"
@@ -23,20 +25,23 @@ import (
 )
 
 type earningsClients struct {
-	fmp                   *marketdata.FMPEarningsClient
-	fmpCalendar           *marketdata.FMPEarningsCalendarClient
+	irEarnings            *earnings.IREarningsClient
+	nasdaqEarnings        *earnings.NasdaqEarningsClient
 	sentiSensePriceTarget *marketdata.SentiSensePriceTargetClient
+	fmpCalendar           *marketdata.FMPEarningsCalendarClient
+	fmpEarnings           *marketdata.FMPEarningsClient
 	fmpPriceTarget        *marketdata.FMPPriceTargetClient
 	finnhubPriceTarget    *marketdata.FinnhubPriceTargetClient
 	alphaPriceTarget      *marketdata.AlphaVantagePriceTargetClient
-	alpha                 *marketdata.AlphaVantageEarningsClient
 	alphaCalendar         *marketdata.AlphaVantageCalendarClient
+	alphaEarnings         *marketdata.AlphaVantageEarningsClient
 	finnhubCalendar       *marketdata.FinnhubCalendarClient
 	prices                *marketdata.TwelveDataPriceClient
-	apiNinjasEarnings     *marketdata.APINinjasEarningsClient
-	earningsAPI           *marketdata.EarningsAPIClient
 	twelveEarnings        *marketdata.TwelveDataEarningsClient
+	earningsAPI           *marketdata.EarningsAPIClient
+	apiNinjasEarnings     *marketdata.APINinjasEarningsClient
 	securitiesDBInsiders  *marketdata.SecuritiesDBInsiderClient
+	confirmedCalendar     *earnings.ConfirmedCalendarClient
 }
 
 func main() {
@@ -51,21 +56,28 @@ func main() {
 	watchlistRepo := watchlist.NewRepository(db)
 	earningsRepo := earnings.NewRepository(db)
 
+	confirmedClient := earnings.NewConfirmedCalendarClient("EarningsIntelStudentProject/1.0 (earnings calendar confirmation; educational use)")
+	confirmedClient.AddParser(earnings.NewMarketWatchCalendarParser(confirmedClient))
+	confirmedClient.AddParser(earnings.NewSECConfirmedCalendarParser(confirmedClient))
+
 	clients := earningsClients{
-		fmp:                   marketdata.NewFMPEarningsClient(cfg.FMPAPIKey),
-		fmpCalendar:           marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey),
+		irEarnings:            earnings.NewIREarningsClient(),
+		nasdaqEarnings:        earnings.NewNasdaqEarningsClient(),
 		sentiSensePriceTarget: marketdata.NewSentiSensePriceTargetClient(cfg.SentiSenseAPIKey),
+		fmpCalendar:           marketdata.NewFMPEarningsCalendarClient(cfg.FMPAPIKey),
+		fmpEarnings:           marketdata.NewFMPEarningsClient(cfg.FMPAPIKey),
 		fmpPriceTarget:        marketdata.NewFMPPriceTargetClient(cfg.FMPAPIKey),
 		finnhubPriceTarget:    marketdata.NewFinnhubPriceTargetClient(cfg.FinnhubAPIKey),
 		alphaPriceTarget:      marketdata.NewAlphaVantagePriceTargetClient(cfg.AlphaVantageAPIKey),
-		alpha:                 marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey),
 		alphaCalendar:         marketdata.NewAlphaVantageCalendarClient(cfg.AlphaVantageAPIKey),
+		alphaEarnings:         marketdata.NewAlphaVantageEarningsClient(cfg.AlphaVantageAPIKey),
 		finnhubCalendar:       marketdata.NewFinnhubCalendarClient(cfg.FinnhubAPIKey),
 		prices:                marketdata.NewTwelveDataPriceClient(cfg.TwelveDataAPIKey),
-		apiNinjasEarnings:     marketdata.NewAPINinjasEarningsClient(cfg.APINinjasAPIKey),
-		earningsAPI:           marketdata.NewEarningsAPIClient(cfg.EarningsAPIKey),
 		twelveEarnings:        marketdata.NewTwelveDataEarningsClient(cfg.TwelveDataAPIKey),
+		earningsAPI:           marketdata.NewEarningsAPIClient(cfg.EarningsAPIKey),
+		apiNinjasEarnings:     marketdata.NewAPINinjasEarningsClient(cfg.APINinjasAPIKey),
 		securitiesDBInsiders:  marketdata.NewSecuritiesDBInsiderClient(),
+		confirmedCalendar:     confirmedClient,
 	}
 
 	r := chi.NewRouter()
@@ -92,16 +104,16 @@ func main() {
 		switch r.URL.Query().Get("bulk") {
 		case "done":
 			total := r.URL.Query().Get("total")
+			operating := r.URL.Query().Get("operating")
+			etfSkipped := r.URL.Query().Get("etf_skipped")
 			cal := r.URL.Query().Get("calendar")
-			hist := r.URL.Query().Get("history")
-			react := r.URL.Query().Get("reactions")
 			fail := r.URL.Query().Get("failures")
-			bulkMessage = fmt.Sprintf("Portfolio sync finished: %s positions checked, %s upcoming events found, %s history records synced, %s reactions calculated.", total, cal, hist, react)
+			bulkMessage = fmt.Sprintf("Calendar refresh finished: %s positions tracked, %s operating tickers processed, %s ETFs/funds skipped, %s upcoming events found.", total, operating, etfSkipped, cal)
 			if fail != "" && fail != "0" {
 				bulkMessage += fmt.Sprintf(" %s tickers had errors.", fail)
 			}
 		case "missing_provider":
-			bulkMessage = "No calendar provider key found. Add FINNHUB_API_KEY or ALPHA_VANTAGE_API_KEY to .env."
+			bulkMessage = "No calendar provider key found. Add FINNHUB_API_KEY, FMP_API_KEY, or ALPHA_VANTAGE_API_KEY to .env."
 		case "added":
 			bulkMessage = fmt.Sprintf("%s tickers added.", r.URL.Query().Get("count"))
 		}
@@ -114,7 +126,7 @@ func main() {
 
 		pastStart := now.AddDate(0, 0, -60).Format("2006-01-02")
 		today := now.Format("2006-01-02")
-		upcomingEnd := now.AddDate(0, 6, 0).Format("2006-01-02")
+		upcomingEnd := now.AddDate(0, 0, 90).Format("2006-01-02")
 
 		pastEvents, err := earningsRepo.ListPortfolioEventsDesc(r.Context(), pastStart, today)
 		if err != nil {
@@ -126,6 +138,27 @@ func main() {
 		if err != nil {
 			http.Error(w, "failed to load upcoming earnings events", http.StatusInternalServerError)
 			return
+		}
+
+		pastEvents = latestPortfolioEventPerTicker(pastEvents)
+		upcomingEvents = nextPortfolioEventPerTicker(upcomingEvents)
+
+		tickerSet := map[string]bool{}
+		for _, e := range pastEvents {
+			r1 := strings.TrimSpace(e.Reaction1DPct)
+			r3 := strings.TrimSpace(e.Reaction3DPct)
+			rw := strings.TrimSpace(e.Reaction1WPct)
+			if (r1 == "" || r1 == "n/a" || r3 == "" || r3 == "n/a" || rw == "" || rw == "n/a") && !tickerSet[e.Ticker] {
+				tickerSet[e.Ticker] = true
+			}
+		}
+		if len(tickerSet) > 0 {
+			go func() {
+				bgCtx := context.Background()
+				for t := range tickerSet {
+					syncTickerReactions(bgCtx, db, cfg, clients, earningsRepo, t)
+				}
+			}()
 		}
 
 		templates.PortfolioCalendarPage(pastEvents, upcomingEvents).Render(r.Context(), w)
@@ -189,11 +222,6 @@ func main() {
 	})
 
 	r.Post("/portfolio/earnings/sync-all", func(w http.ResponseWriter, r *http.Request) {
-		if cfg.FinnhubAPIKey == "" && cfg.AlphaVantageAPIKey == "" {
-			http.Redirect(w, r, "/portfolio?bulk=missing_provider", http.StatusSeeOther)
-			return
-		}
-
 		items, err := watchlistRepo.List(r.Context())
 		if err != nil {
 			http.Error(w, "failed to load watchlist", http.StatusInternalServerError)
@@ -201,109 +229,31 @@ func main() {
 		}
 
 		totalTickers := len(items)
+		etfsSkipped := 0
+		operatingTickers := []watchlist.Item{}
 
-		calendarUpdated := syncPortfolioEarningsCalendar(r, cfg, clients, earningsRepo, items)
+		for _, item := range items {
+			if tickerclass.IsKnownETF(item.Ticker) {
+				etfsSkipped++
+				continue
+			}
+			operatingTickers = append(operatingTickers, item)
+		}
 
-		historyTotal := 0
-		reactionTotal := 0
+		calendarUpdated := syncPortfolioEarningsCalendar(r, db, cfg, clients, earningsRepo, operatingTickers)
+
 		failures := 0
-		historyBatch := 0
-		reactionBatch := 0
-		maxBatch := 10
-
-		for _, item := range items {
-			if historyBatch >= maxBatch {
-				break
-			}
-
-			ticker := strings.ToUpper(strings.TrimSpace(item.Ticker))
-			if ticker == "" {
-				continue
-			}
-
-			existing, listErr := earningsRepo.ListByTicker(r.Context(), ticker)
-			if listErr != nil {
-				failures++
-				continue
-			}
-
-			hasReported := false
-			for _, e := range existing {
-				d, parseErr := time.Parse("2006-01-02", strings.TrimSpace(e.EventDate))
-				if parseErr == nil && !d.After(time.Now().Truncate(24*time.Hour)) {
-					hasReported = true
-					break
-				}
-			}
-
-			if !hasReported {
-				hCount, hErr := syncTickerHistory(r, db, cfg, clients, earningsRepo, ticker)
-				historyBatch++
-				if hErr != nil {
-					log.Printf("portfolio sync: history failed for %s: %s", ticker, sanitizeLogError(hErr))
-					failures++
-				} else if hCount > 0 {
-					historyTotal += hCount
-				}
-			}
-		}
-
-		for _, item := range items {
-			if reactionBatch >= maxBatch {
-				break
-			}
-
-			ticker := strings.ToUpper(strings.TrimSpace(item.Ticker))
-			if ticker == "" {
-				continue
-			}
-
-			existing, listErr := earningsRepo.ListByTicker(r.Context(), ticker)
-			if listErr != nil {
-				continue
-			}
-
-			hasMissingReactions := false
-			for _, e := range existing {
-				d, parseErr := time.Parse("2006-01-02", strings.TrimSpace(e.EventDate))
-				if parseErr == nil && !d.After(time.Now().Truncate(24*time.Hour)) {
-					r1 := strings.TrimSpace(e.Reaction1DPct)
-					r3 := strings.TrimSpace(e.Reaction3DPct)
-					rw := strings.TrimSpace(e.Reaction1WPct)
-					if r1 == "" || r1 == "n/a" || r3 == "" || r3 == "n/a" || rw == "" || rw == "n/a" {
-						hasMissingReactions = true
-						break
-					}
-				}
-			}
-
-			if hasMissingReactions {
-				rCount, rErr := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
-				reactionBatch++
-				if rErr != nil {
-					log.Printf("portfolio sync: reactions failed for %s: %s", ticker, sanitizeLogError(rErr))
-					failures++
-				} else if rCount > 0 {
-					reactionTotal += rCount
-				}
-			}
-		}
-
-		if len(items) > maxBatch {
-			log.Printf("portfolio sync: batched %d of %d tickers for history, %d of %d for reactions (max %d per run). Run sync-all again for remaining tickers.",
-				historyBatch, len(items), reactionBatch, len(items), maxBatch)
-		}
 
 		log.Printf(
-			"portfolio sync completed: total=%d calendar_events=%d history_records=%d reaction_updates=%d failures=%d",
-			totalTickers, calendarUpdated, historyTotal, reactionTotal, failures,
+			"portfolio calendar refresh completed: total=%d operating=%d etf_skipped=%d calendar_events=%d failures=%d",
+			totalTickers, len(operatingTickers), etfsSkipped, calendarUpdated, failures,
 		)
 
 		http.Redirect(
 			w,
 			r,
-			fmt.Sprintf("/portfolio?bulk=done&total=%d&calendar=%d&history=%d&reactions=%d&failures=%d",
-				totalTickers, calendarUpdated, historyTotal, reactionTotal, failures),
+			fmt.Sprintf("/portfolio?bulk=done&total=%d&operating=%d&etf_skipped=%d&calendar=%d&history=0&reactions=0&failures=%d",
+				totalTickers, len(operatingTickers), etfsSkipped, calendarUpdated, failures),
 			http.StatusSeeOther,
 		)
 	})
@@ -316,11 +266,14 @@ func main() {
 			return
 		}
 
+		rememberTicker(w, ticker)
+
 		events, err := earningsRepo.ListByTicker(r.Context(), ticker)
 		if err != nil {
 			http.Error(w, "failed to load earnings events", http.StatusInternalServerError)
 			return
 		}
+		events = limitReportedEvents(events, 12)
 
 		syncMessage := ""
 		switch r.URL.Query().Get("sync") {
@@ -334,6 +287,8 @@ func main() {
 			syncMessage = "No earnings provider key found."
 		case "error":
 			syncMessage = "No earnings history or calendar events were found across providers."
+		case "etf_skipped":
+			syncMessage = "ETF/fund earnings sync is not supported."
 		}
 
 		resolution, err := ResolveTickerIdentity(r.Context(), db, clients, ticker)
@@ -362,6 +317,10 @@ func main() {
 			http.Error(w, "ticker is required", http.StatusBadRequest)
 			return
 		}
+		if tickerclass.IsKnownETF(ticker) {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=etf_skipped", http.StatusSeeOther)
+			return
+		}
 		calCount, calErr := syncTickerCalendar(r, db, cfg, clients, earningsRepo, ticker)
 		if calErr != nil {
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
@@ -380,7 +339,7 @@ func main() {
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=history_empty", http.StatusSeeOther)
 			return
 		}
-		reactCount, reactErr := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
+		reactCount, reactErr := syncTickerReactions(r.Context(), db, cfg, clients, earningsRepo, ticker)
 		if reactErr != nil {
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
 			return
@@ -398,9 +357,8 @@ func main() {
 			http.Error(w, "ticker is required", http.StatusBadRequest)
 			return
 		}
-
-		if cfg.FinnhubAPIKey == "" && cfg.AlphaVantageAPIKey == "" && cfg.FMPAPIKey == "" {
-			http.Redirect(w, r, "/ticker/"+ticker+"?sync=missing_calendar_provider", http.StatusSeeOther)
+		if tickerclass.IsKnownETF(ticker) {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=etf_skipped", http.StatusSeeOther)
 			return
 		}
 
@@ -425,8 +383,12 @@ func main() {
 			http.Error(w, "ticker is required", http.StatusBadRequest)
 			return
 		}
+		if tickerclass.IsKnownETF(ticker) {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=etf_skipped", http.StatusSeeOther)
+			return
+		}
 
-		if cfg.FMPAPIKey == "" && cfg.AlphaVantageAPIKey == "" {
+		if !hasHistoryProviderConfigured(cfg) {
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=missing_history_provider", http.StatusSeeOther)
 			return
 		}
@@ -452,13 +414,17 @@ func main() {
 			http.Error(w, "ticker is required", http.StatusBadRequest)
 			return
 		}
+		if tickerclass.IsKnownETF(ticker) {
+			http.Redirect(w, r, "/ticker/"+ticker+"?sync=etf_skipped", http.StatusSeeOther)
+			return
+		}
 
 		if cfg.TwelveDataAPIKey == "" {
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=missing_price_provider", http.StatusSeeOther)
 			return
 		}
 
-		count, err := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
+		count, err := syncTickerReactions(r.Context(), db, cfg, clients, earningsRepo, ticker)
 		if err != nil {
 			log.Printf("reaction sync failed for %s", ticker)
 			http.Redirect(w, r, "/ticker/"+ticker+"?sync=error", http.StatusSeeOther)
@@ -472,7 +438,7 @@ func main() {
 
 		http.Redirect(w, r, "/ticker/"+ticker+"?sync=reactions_success", http.StatusSeeOther)
 	})
-	registerInsiderRoutes(r, db, clients)
+	registerInsiderRoutes(r, db, watchlistRepo, clients)
 	registerAnalystRoutes(r, db, clients)
 
 	addr := ":" + cfg.Port
@@ -508,8 +474,17 @@ func syncTickerCalendar(
 
 	calendarEvents := []earnings.Event{}
 	now := time.Now()
-	from := now.AddDate(0, -2, 0).Format("2006-01-02")
-	to := now.AddDate(0, 6, 0).Format("2006-01-02")
+	from := now.Format("2006-01-02")
+	to := now.AddDate(0, 0, 90).Format("2006-01-02")
+
+	if clients.nasdaqEarnings != nil {
+		nasdaqEvent := fetchNasdaqTickerCalendarEvent(r.Context(), clients.nasdaqEarnings, ticker)
+		nasdaqEvent = displayableUpcomingCalendarEvents(nasdaqEvent, now, 90)
+		calendarEvents = appendUniqueEvents(calendarEvents, nasdaqEvent)
+		if len(nasdaqEvent) > 0 {
+			log.Printf("Nasdaq public earnings page returned %d event for %s", len(nasdaqEvent), ticker)
+		}
+	}
 
 	if cfg.FinnhubAPIKey != "" {
 		finnhubEvents, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
@@ -528,66 +503,27 @@ func syncTickerCalendar(
 				}
 			}
 
+			filtered = displayableUpcomingCalendarEvents(filtered, now, 90)
 			calendarEvents = appendUniqueEvents(calendarEvents, filtered)
 			log.Printf("Finnhub calendar sync returned %d events for %s", len(filtered), ticker)
 		}
 	}
 
-	if cfg.AlphaVantageAPIKey != "" {
-		alphaCalendarEvents := []earnings.Event{}
-		for _, candidate := range candidateSymbols(resolution, "alpha", ticker) {
-			events, err := clients.alphaCalendar.FetchCalendarEarnings(r.Context(), candidate)
-			if err != nil {
-				log.Printf("provider attempt failed provider=alpha_calendar ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-				continue
-			}
-			if len(events) == 0 {
-				log.Printf("provider attempt returned no calendar events provider=alpha_calendar ticker=%s candidate=%s", ticker, candidate)
-				continue
-			}
-			alphaCalendarEvents = events
-			log.Printf("provider success provider=alpha_calendar ticker=%s candidate=%s events=%d", ticker, candidate, len(events))
-			for i := range alphaCalendarEvents {
-				alphaCalendarEvents[i].Notes = appendProviderSymbolNote(alphaCalendarEvents[i].Notes, "Alpha Vantage", candidate)
-			}
-			break
-		}
-		if len(alphaCalendarEvents) > 0 {
-			for i := range alphaCalendarEvents {
-				alphaCalendarEvents[i].Ticker = ticker
-			}
-
-			calendarEvents = appendUniqueEvents(calendarEvents, alphaCalendarEvents)
-			log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(alphaCalendarEvents), ticker)
+	if cfg.FMPAPIKey != "" {
+		fmpEvents := fetchTickerCalendarProviderEvents(r.Context(), resolution, "fmp", "FMP", clients.fmpCalendar, ticker)
+		fmpEvents = displayableUpcomingCalendarEvents(fmpEvents, now, 90)
+		calendarEvents = appendUniqueEvents(calendarEvents, fmpEvents)
+		if len(fmpEvents) > 0 {
+			log.Printf("FMP calendar sync returned %d events for %s", len(fmpEvents), ticker)
 		}
 	}
 
-	if cfg.FMPAPIKey != "" {
-		fmpCalendarEvents := []earnings.Event{}
-		for _, candidate := range candidateSymbols(resolution, "fmp", ticker) {
-			events, err := clients.fmpCalendar.FetchCalendarEarnings(r.Context(), candidate)
-			if err != nil {
-				log.Printf("provider attempt failed provider=fmp_calendar ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-				continue
-			}
-			if len(events) == 0 {
-				log.Printf("provider attempt returned no calendar events provider=fmp_calendar ticker=%s candidate=%s", ticker, candidate)
-				continue
-			}
-			fmpCalendarEvents = events
-			log.Printf("provider success provider=fmp_calendar ticker=%s candidate=%s events=%d", ticker, candidate, len(events))
-			for i := range fmpCalendarEvents {
-				fmpCalendarEvents[i].Notes = appendProviderSymbolNote(fmpCalendarEvents[i].Notes, "FMP", candidate)
-			}
-			break
-		}
-		if len(fmpCalendarEvents) > 0 {
-			for i := range fmpCalendarEvents {
-				fmpCalendarEvents[i].Ticker = ticker
-			}
-
-			calendarEvents = appendUniqueEvents(calendarEvents, fmpCalendarEvents)
-			log.Printf("FMP calendar sync returned %d events for %s", len(fmpCalendarEvents), ticker)
+	if cfg.AlphaVantageAPIKey != "" {
+		alphaEvents := fetchTickerCalendarProviderEvents(r.Context(), resolution, "alpha", "Alpha Vantage", clients.alphaCalendar, ticker)
+		alphaEvents = displayableUpcomingCalendarEvents(alphaEvents, now, 90)
+		calendarEvents = appendUniqueEvents(calendarEvents, alphaEvents)
+		if len(alphaEvents) > 0 {
+			log.Printf("Alpha Vantage calendar sync returned %d events for %s", len(alphaEvents), ticker)
 		}
 	}
 
@@ -595,6 +531,7 @@ func syncTickerCalendar(
 		return 0, nil
 	}
 
+	calendarEvents = upgradeWithConfirmedCalendar(r.Context(), clients.confirmedCalendar, earningsRepo, calendarEvents)
 	mergedEvents := appendUniqueEvents(existingEvents, calendarEvents)
 	fillMissingReactions(mergedEvents)
 
@@ -604,6 +541,259 @@ func syncTickerCalendar(
 
 	return len(calendarEvents), nil
 }
+
+func fetchNasdaqTickerCalendarEvent(ctx context.Context, client *earnings.NasdaqEarningsClient, ticker string) []earnings.Event {
+	if client == nil {
+		return nil
+	}
+
+	result, err := client.FetchEarnings(ctx, ticker)
+	if err != nil {
+		log.Printf("provider attempt failed provider=nasdaq_public_parse ticker=%s error=%s", ticker, sanitizeLogError(err))
+		return nil
+	}
+	if !result.Found {
+		log.Printf("provider attempt returned no calendar events provider=nasdaq_public_parse ticker=%s", ticker)
+		return nil
+	}
+
+	event, ok := result.ToEvent()
+	if !ok {
+		return nil
+	}
+	event.Ticker = strings.ToUpper(strings.TrimSpace(ticker))
+
+	return []earnings.Event{event}
+}
+
+type earningsCalendarClient interface {
+	FetchCalendarEarnings(ctx context.Context, ticker string) ([]earnings.Event, error)
+}
+
+func fetchTickerCalendarProviderEvents(
+	ctx context.Context,
+	resolution tickeridentity.Resolution,
+	provider string,
+	displayName string,
+	client earningsCalendarClient,
+	ticker string,
+) []earnings.Event {
+	if client == nil {
+		return nil
+	}
+
+	for _, candidate := range rawFirstCandidateSymbols(resolution, provider, ticker) {
+		events, err := client.FetchCalendarEarnings(ctx, candidate)
+		if err != nil {
+			log.Printf("provider attempt failed provider=%s_calendar ticker=%s candidate=%s error=%s", provider, ticker, candidate, sanitizeLogError(err))
+			continue
+		}
+		if len(events) == 0 {
+			log.Printf("provider attempt returned no calendar events provider=%s_calendar ticker=%s candidate=%s", provider, ticker, candidate)
+			continue
+		}
+
+		for i := range events {
+			events[i].Ticker = ticker
+			events[i].Notes = appendProviderSymbolNote(events[i].Notes, displayName, candidate)
+		}
+
+		log.Printf("provider success provider=%s_calendar ticker=%s candidate=%s events=%d", provider, ticker, candidate, len(events))
+		return events
+	}
+
+	return nil
+}
+
+func displayableUpcomingCalendarEvents(events []earnings.Event, now time.Time, days int) []earnings.Event {
+	start := now.Truncate(24 * time.Hour)
+	end := start.AddDate(0, 0, days)
+	filtered := make([]earnings.Event, 0, len(events))
+
+	for _, event := range events {
+		eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(event.EventDate))
+		if err != nil || !eventDate.After(start) {
+			continue
+		}
+		if eventDate.After(end) && !earnings.IsConfirmedUpcomingNotes(event.Notes) {
+			continue
+		}
+		if !earnings.IsDisplayableUpcomingNotes(event.Notes) {
+			continue
+		}
+		filtered = append(filtered, event)
+	}
+
+	return filtered
+}
+
+type irConfirmationStats struct {
+	eligible     int
+	cacheSkipped int
+	confirmed    int
+}
+
+func verifyOfficialCalendarEvents(ctx context.Context, client *earnings.IREarningsClient, earningsRepo *earnings.Repository, resolution tickeridentity.Resolution, events []earnings.Event) []earnings.Event {
+	return verifyOfficialCalendarEventsWithProfiles(ctx, client, earningsRepo, events, func(string) (string, string, bool) {
+		website := strings.TrimSpace(resolution.Profile.WebsiteURL)
+		if website == "" {
+			return "", "", false
+		}
+		return resolution.Profile.CompanyName, website, true
+	})
+}
+
+func verifyOfficialCalendarEventsWithProfiles(
+	ctx context.Context,
+	client *earnings.IREarningsClient,
+	earningsRepo *earnings.Repository,
+	events []earnings.Event,
+	profileForTicker func(ticker string) (companyName string, website string, ok bool),
+) []earnings.Event {
+	if client == nil || earningsRepo == nil || profileForTicker == nil {
+		return events
+	}
+
+	type irJob struct {
+		index       int
+		event       earnings.Event
+		companyName string
+		website     string
+	}
+	type irResult struct {
+		index        int
+		event        earnings.Event
+		verification earnings.IREarningsVerification
+	}
+
+	started := time.Now()
+	today := time.Now().Truncate(24 * time.Hour)
+	cutoff := today.AddDate(0, 0, 60)
+	stats := irConfirmationStats{}
+	jobs := []irJob{}
+
+	for i := range events {
+		event := events[i]
+		if !isEligibleForIRConfirmation(event, today, cutoff) {
+			continue
+		}
+		companyName, website, ok := profileForTicker(event.Ticker)
+		if !ok || strings.TrimSpace(website) == "" {
+			continue
+		}
+		stats.eligible++
+
+		cacheEntry, found, err := earningsRepo.GetFreshIRConfirmation(ctx, event.Ticker, event.EventDate, 24*time.Hour)
+		if err != nil {
+			log.Printf("IR confirmation cache read failed ticker=%s date=%s error=%s", event.Ticker, event.EventDate, sanitizeLogError(err))
+		}
+		if found {
+			if cacheEntry.Confirmed || strings.Contains(strings.ToLower(cacheEntry.Notes), "ir_cache_version=2") {
+				stats.cacheSkipped++
+				if cacheEntry.Confirmed {
+					events[i].Notes = mergeEventNotes(events[i].Notes, cacheEntry.Notes)
+					stats.confirmed++
+				}
+				continue
+			}
+		}
+
+		jobs = append(jobs, irJob{
+			index:       i,
+			event:       event,
+			companyName: companyName,
+			website:     website,
+		})
+	}
+
+	results := make(chan irResult, len(jobs))
+	jobCh := make(chan irJob)
+	workerCount := 4
+	if len(jobs) < workerCount {
+		workerCount = len(jobs)
+	}
+
+	var wg sync.WaitGroup
+	for worker := 0; worker < workerCount; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for job := range jobCh {
+				verification := client.VerifyEarningsDate(
+					ctx,
+					job.event.Ticker,
+					job.companyName,
+					job.website,
+					job.event.EventDate,
+				)
+				results <- irResult{index: job.index, event: job.event, verification: verification}
+			}
+		}()
+	}
+
+	go func() {
+		for _, job := range jobs {
+			jobCh <- job
+		}
+		close(jobCh)
+		wg.Wait()
+		close(results)
+	}()
+
+	for result := range results {
+		verification := result.verification
+		if err := earningsRepo.UpsertIRConfirmation(
+			ctx,
+			result.event.Ticker,
+			result.event.EventDate,
+			verification.Confirmed,
+			verification.SourceURL,
+			irCacheNotes(verification),
+		); err != nil {
+			log.Printf("IR confirmation cache write failed ticker=%s date=%s error=%s", result.event.Ticker, result.event.EventDate, sanitizeLogError(err))
+		}
+		if verification.Confirmed {
+			events[result.index].Notes = mergeEventNotes(events[result.index].Notes, verification.Notes)
+			stats.confirmed++
+		}
+	}
+
+	log.Printf(
+		"IR confirmation upgrade completed: eligible=%d skipped_cache=%d confirmed=%d duration=%s",
+		stats.eligible,
+		stats.cacheSkipped,
+		stats.confirmed,
+		time.Since(started).Round(time.Millisecond),
+	)
+
+	return events
+}
+
+func irCacheNotes(verification earnings.IREarningsVerification) string {
+	notes := strings.TrimSpace(verification.Notes)
+	if notes == "" {
+		return "ir_cache_version=2 | official IR date not confirmed"
+	}
+	if strings.Contains(strings.ToLower(notes), "ir_cache_version=2") {
+		return notes
+	}
+	return notes + " | ir_cache_version=2"
+}
+
+func isEligibleForIRConfirmation(event earnings.Event, today time.Time, cutoff time.Time) bool {
+	if earnings.UpcomingStatusRank(event.Notes) != 2 {
+		return false
+	}
+
+	eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(event.EventDate))
+	if err != nil {
+		return false
+	}
+
+	eventDate = eventDate.Truncate(24 * time.Hour)
+	return eventDate.After(today) && !eventDate.After(cutoff)
+}
+
 func syncTickerHistory(
 	r *http.Request,
 	db *sql.DB,
@@ -629,28 +819,28 @@ func syncTickerHistory(
 
 	historyEvents := []earnings.Event{}
 
-	if cfg.AlphaVantageAPIKey != "" {
-		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "alpha", "Alpha Vantage", clients.alpha, ticker))
-	}
-
-	if cfg.APINinjasAPIKey != "" {
-		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "api_ninjas", "API Ninjas", clients.apiNinjasEarnings, ticker))
-	}
-
-	if cfg.FinnhubAPIKey != "" {
-		historyEvents = appendUniqueEvents(historyEvents, fetchFinnhubHistoryEvents(r, resolution, clients, ticker))
-	}
-
 	if cfg.EarningsAPIKey != "" {
 		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "earningsapi", "EarningsAPI", clients.earningsAPI, ticker))
+	}
+
+	if cfg.FMPAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "fmp", "FMP", clients.fmpEarnings, ticker))
+	}
+
+	if cfg.AlphaVantageAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "alpha", "Alpha Vantage", clients.alphaEarnings, ticker))
 	}
 
 	if cfg.TwelveDataAPIKey != "" {
 		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "twelvedata", "Twelve Data", clients.twelveEarnings, ticker))
 	}
 
-	if cfg.FMPAPIKey != "" {
-		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "fmp", "FMP", clients.fmp, ticker))
+	if cfg.APINinjasAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchHistoryProviderEvents(r.Context(), resolution, "apininjas", "API Ninjas", clients.apiNinjasEarnings, ticker))
+	}
+
+	if cfg.FinnhubAPIKey != "" {
+		historyEvents = appendUniqueEvents(historyEvents, fetchFinnhubHistoryEvents(r, resolution, clients, ticker))
 	}
 
 	if len(historyEvents) == 0 {
@@ -749,7 +939,7 @@ func rawFirstCandidateSymbols(resolution tickeridentity.Resolution, provider str
 }
 
 func syncTickerReactions(
-	r *http.Request,
+	ctx context.Context,
 	db *sql.DB,
 	cfg config.Config,
 	clients earningsClients,
@@ -758,13 +948,13 @@ func syncTickerReactions(
 ) (int, error) {
 	ticker = strings.ToUpper(strings.TrimSpace(ticker))
 
-	resolution, err := ResolveTickerIdentity(r.Context(), db, clients, ticker)
+	resolution, err := ResolveTickerIdentity(ctx, db, clients, ticker)
 	if err != nil {
 		log.Printf("ticker identity resolve failed for %s: %s", ticker, sanitizeLogError(err))
 		resolution = fallbackResolution(ticker)
 	}
 
-	events, err := earningsRepo.ListByTicker(r.Context(), ticker)
+	events, err := earningsRepo.ListByTicker(ctx, ticker)
 	if err != nil {
 		return 0, err
 	}
@@ -775,27 +965,11 @@ func syncTickerReactions(
 		return 0, nil
 	}
 
-	var points []marketdata.PricePoint
-	var priceSymbol string
-	var lastPriceErr error
-	for _, candidate := range candidateSymbols(resolution, "twelvedata", ticker) {
-		points, err = clients.prices.FetchDailyPrices(r.Context(), candidate)
-		if err != nil {
-			lastPriceErr = err
-			log.Printf("provider attempt failed provider=twelvedata_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-			continue
-		}
-		if len(points) == 0 {
-			log.Printf("provider attempt returned no prices provider=twelvedata_reactions ticker=%s candidate=%s", ticker, candidate)
-			continue
-		}
-		priceSymbol = candidate
-		break
+	points, priceSymbol, err := fetchReactionPricePoints(ctx, resolution, clients, ticker)
+	if err != nil {
+		return 0, err
 	}
 	if len(points) == 0 {
-		if lastPriceErr != nil {
-			return 0, lastPriceErr
-		}
 		return 0, nil
 	}
 
@@ -816,23 +990,40 @@ func syncTickerReactions(
 		updated++
 	}
 
-	stooqPoints, _ := fetchStooqReactionFallback(r.Context(), resolution, ticker)
-	if len(stooqPoints) > 0 {
-		filled := fillMissingReportedReactionsFromPrices(events, stooqPoints)
-		if filled > 0 {
-			log.Printf("stooq fallback filled reactions for %d events for %s", filled, ticker)
-		}
-	}
-
 	fillMissingReactions(events)
 
-	if err := earningsRepo.ReplaceForTicker(r.Context(), ticker, events); err != nil {
+	if err := earningsRepo.ReplaceForTicker(ctx, ticker, events); err != nil {
 		return 0, err
 	}
 
 	log.Printf("calculated price reactions for %d reported earnings events for %s provider_symbol=%s", updated, ticker, priceSymbol)
 
 	return updated, nil
+}
+
+func nextPortfolioEventPerTicker(events []earnings.PortfolioEvent) []earnings.PortfolioEvent {
+	return firstPortfolioEventPerTicker(events)
+}
+
+func latestPortfolioEventPerTicker(events []earnings.PortfolioEvent) []earnings.PortfolioEvent {
+	return firstPortfolioEventPerTicker(events)
+}
+
+func firstPortfolioEventPerTicker(events []earnings.PortfolioEvent) []earnings.PortfolioEvent {
+	seen := map[string]bool{}
+	result := make([]earnings.PortfolioEvent, 0, len(events))
+
+	for _, event := range events {
+		ticker := strings.ToUpper(strings.TrimSpace(event.Ticker))
+		if ticker == "" || seen[ticker] {
+			continue
+		}
+
+		seen[ticker] = true
+		result = append(result, event)
+	}
+
+	return result
 }
 
 func hasMissingReportedReactions(events []earnings.Event) bool {
@@ -897,27 +1088,21 @@ func fillMissingReportedReactionsFromPrices(events []earnings.Event, points []ma
 
 	return filled
 }
-func fetchStooqReactionFallback(
-	ctx context.Context,
-	resolution tickeridentity.Resolution,
-	ticker string,
-) ([]marketdata.PricePoint, string) {
-	for _, candidate := range rawFirstCandidateSymbols(resolution, "stooq", ticker) {
-		points, err := marketdata.FetchStooqDailyPrices(ctx, candidate)
-		if err != nil {
-			log.Printf("provider attempt failed provider=stooq_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-			continue
-		}
-		if len(points) == 0 {
-			log.Printf("provider attempt returned no prices provider=stooq_reactions ticker=%s candidate=%s", ticker, candidate)
-			continue
-		}
 
-		log.Printf("provider success provider=stooq_reactions ticker=%s candidate=%s prices=%d", ticker, candidate, len(points))
-		return points, candidate
+func limitReportedEvents(events []earnings.Event, maxReported int) []earnings.Event {
+	reported := 0
+	out := make([]earnings.Event, 0, len(events))
+	for _, e := range events {
+		eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(e.EventDate))
+		if err == nil && !eventDate.After(time.Now().Truncate(24*time.Hour)) {
+			if reported >= maxReported {
+				continue
+			}
+			reported++
+		}
+		out = append(out, e)
 	}
-
-	return nil, ""
+	return out
 }
 
 func isMissingReaction(value string) bool {
@@ -950,22 +1135,6 @@ func fetchReactionPricePoints(
 		return points, candidate, nil
 	}
 
-	for _, candidate := range rawFirstCandidateSymbols(resolution, "stooq", ticker) {
-		points, err := marketdata.FetchStooqDailyPrices(ctx, candidate)
-		if err != nil {
-			lastErr = err
-			log.Printf("provider attempt failed provider=stooq_reactions ticker=%s candidate=%s error=%s", ticker, candidate, sanitizeLogError(err))
-			continue
-		}
-		if len(points) == 0 {
-			log.Printf("provider attempt returned no prices provider=stooq_reactions ticker=%s candidate=%s", ticker, candidate)
-			continue
-		}
-
-		log.Printf("provider success provider=stooq_reactions ticker=%s candidate=%s prices=%d", ticker, candidate, len(points))
-		return points, candidate, nil
-	}
-
 	if lastErr != nil {
 		return nil, "", lastErr
 	}
@@ -982,7 +1151,7 @@ func syncTickerEarnings(
 ) string {
 	calendarCount, calendarErr := syncTickerCalendar(r, db, cfg, clients, earningsRepo, ticker)
 	historyCount, historyErr := syncTickerHistory(r, db, cfg, clients, earningsRepo, ticker)
-	_, reactionErr := syncTickerReactions(r, db, cfg, clients, earningsRepo, ticker)
+	_, reactionErr := syncTickerReactions(r.Context(), db, cfg, clients, earningsRepo, ticker)
 
 	if calendarErr != nil || historyErr != nil || reactionErr != nil {
 		return "error"
@@ -996,55 +1165,76 @@ func syncTickerEarnings(
 }
 func syncPortfolioEarningsCalendar(
 	r *http.Request,
+	db *sql.DB,
 	cfg config.Config,
 	clients earningsClients,
 	earningsRepo *earnings.Repository,
 	items []watchlist.Item,
 ) int {
 	now := time.Now()
-	from := now.AddDate(0, 0, -60).Format("2006-01-02")
-	to := now.AddDate(0, 6, 0).Format("2006-01-02")
-
-	calendarEvents := []earnings.Event{}
-
-	if cfg.FinnhubAPIKey != "" {
-		finnhubEvents, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
-		if err != nil {
-			log.Printf("Finnhub bulk calendar sync failed")
-		} else {
-			calendarEvents = appendUniqueEvents(calendarEvents, finnhubEvents)
-			log.Printf("Finnhub bulk calendar returned %d events", len(finnhubEvents))
-		}
-	}
-
-	if cfg.AlphaVantageAPIKey != "" {
-		alphaEvents, err := clients.alphaCalendar.FetchUpcomingCalendar(r.Context(), "6month")
-		if err != nil {
-			log.Printf("Alpha Vantage bulk calendar sync failed")
-		} else {
-			calendarEvents = appendUniqueEvents(calendarEvents, alphaEvents)
-			log.Printf("Alpha Vantage bulk calendar returned %d events", len(alphaEvents))
-		}
-	}
-
-	if len(calendarEvents) == 0 {
-		return 0
-	}
+	from := now.Format("2006-01-02")
+	to := now.AddDate(0, 0, 60).Format("2006-01-02")
 
 	watchlistTickers := map[string]bool{}
 	for _, item := range items {
 		watchlistTickers[strings.ToUpper(strings.TrimSpace(item.Ticker))] = true
 	}
 
+	calendarEvents := []earnings.Event{}
+	totalProviderRows := 0
+
+	nasdaqEvents := fetchPortfolioNasdaqCalendarEvents(r.Context(), clients.nasdaqEarnings, items, now)
+	calendarEvents = appendUniqueEvents(calendarEvents, nasdaqEvents)
+	totalProviderRows += len(nasdaqEvents)
+	log.Printf("Nasdaq public earnings pages kept %d portfolio rows", len(nasdaqEvents))
+
+	if cfg.FinnhubAPIKey != "" {
+		finnhubEvents, err := clients.finnhubCalendar.FetchCalendar(r.Context(), from, to)
+		if err != nil {
+			log.Printf("Finnhub bulk calendar sync failed")
+		} else {
+			filtered := portfolioProviderCalendarEvents(finnhubEvents, watchlistTickers, now)
+			calendarEvents = appendUniqueEvents(calendarEvents, filtered)
+			totalProviderRows += len(finnhubEvents)
+			log.Printf("Finnhub bulk calendar returned %d provider rows, kept %d portfolio rows, discarded %d rows", len(finnhubEvents), len(filtered), len(finnhubEvents)-len(filtered))
+		}
+	}
+
+	if cfg.FMPAPIKey != "" {
+		fmpEvents, err := clients.fmpCalendar.FetchCalendar(r.Context(), from, to)
+		if err != nil {
+			log.Printf("FMP bulk calendar sync failed: %s", sanitizeLogError(err))
+		} else {
+			filtered := portfolioProviderCalendarEvents(fmpEvents, watchlistTickers, now)
+			calendarEvents = appendUniqueEvents(calendarEvents, filtered)
+			totalProviderRows += len(fmpEvents)
+			log.Printf("FMP bulk calendar returned %d provider rows, kept %d portfolio rows, discarded %d rows", len(fmpEvents), len(filtered), len(fmpEvents)-len(filtered))
+		}
+	}
+
+	if cfg.AlphaVantageAPIKey != "" {
+		alphaEvents, err := clients.alphaCalendar.FetchUpcomingCalendar(r.Context(), "3month")
+		if err != nil {
+			log.Printf("Alpha Vantage bulk calendar sync failed: %s", sanitizeLogError(err))
+		} else {
+			filtered := portfolioProviderCalendarEvents(alphaEvents, watchlistTickers, now)
+			calendarEvents = appendUniqueEvents(calendarEvents, filtered)
+			totalProviderRows += len(alphaEvents)
+			log.Printf("Alpha Vantage bulk calendar returned %d provider rows, kept %d portfolio rows, discarded %d rows", len(alphaEvents), len(filtered), len(alphaEvents)-len(filtered))
+		}
+	}
+
+	if len(calendarEvents) == 0 {
+		log.Printf("portfolio calendar processing complete: %d total provider rows, 0 portfolio tickers updated", totalProviderRows)
+		return 0
+	}
+
+	calendarEvents = upgradeWithConfirmedCalendar(r.Context(), clients.confirmedCalendar, earningsRepo, calendarEvents)
+
 	eventsByTicker := map[string][]earnings.Event{}
 
 	for _, event := range calendarEvents {
 		ticker := strings.ToUpper(strings.TrimSpace(event.Ticker))
-		if !watchlistTickers[ticker] {
-			continue
-		}
-
-		event.Ticker = ticker
 		eventsByTicker[ticker] = appendUniqueEvents(eventsByTicker[ticker], []earnings.Event{event})
 	}
 
@@ -1070,8 +1260,121 @@ func syncPortfolioEarningsCalendar(
 		updatedTickers++
 	}
 
+	log.Printf("portfolio calendar processing complete: %d total provider rows, %d portfolio tickers updated", totalProviderRows, updatedTickers)
+
 	return updatedTickers
 }
+
+func portfolioProviderCalendarEvents(events []earnings.Event, watchlistTickers map[string]bool, now time.Time) []earnings.Event {
+	filtered := displayableUpcomingCalendarEvents(events, now, 90)
+	result := make([]earnings.Event, 0, len(filtered))
+
+	for _, event := range filtered {
+		ticker := strings.ToUpper(strings.TrimSpace(event.Ticker))
+		if !watchlistTickers[ticker] {
+			continue
+		}
+		event.Ticker = ticker
+		result = append(result, event)
+	}
+
+	return result
+}
+
+type cachedIRProfile struct {
+	companyName string
+	website     string
+}
+
+func loadCachedIRProfiles(ctx context.Context, db *sql.DB, items []watchlist.Item) map[string]cachedIRProfile {
+	repo := tickeridentity.NewRepository(db)
+	profiles := map[string]cachedIRProfile{}
+
+	for _, item := range items {
+		ticker := strings.ToUpper(strings.TrimSpace(item.Ticker))
+		if ticker == "" {
+			continue
+		}
+
+		companyName := strings.TrimSpace(item.CompanyName)
+		profile, found, err := repo.GetProfile(ctx, ticker)
+		if err != nil {
+			log.Printf("IR profile cache lookup failed ticker=%s error=%s", ticker, sanitizeLogError(err))
+			continue
+		}
+		if !found || strings.TrimSpace(profile.WebsiteURL) == "" {
+			continue
+		}
+		if strings.TrimSpace(profile.CompanyName) != "" {
+			companyName = profile.CompanyName
+		}
+
+		profiles[ticker] = cachedIRProfile{
+			companyName: companyName,
+			website:     strings.TrimSpace(profile.WebsiteURL),
+		}
+	}
+
+	return profiles
+}
+
+func fetchPortfolioNasdaqCalendarEvents(ctx context.Context, client *earnings.NasdaqEarningsClient, items []watchlist.Item, now time.Time) []earnings.Event {
+	if client == nil || len(items) == 0 {
+		return nil
+	}
+
+	type result struct {
+		event earnings.Event
+		ok    bool
+	}
+
+	jobs := make(chan string)
+	results := make(chan result, len(items))
+	workerCount := 4
+	if len(items) < workerCount {
+		workerCount = len(items)
+	}
+
+	var wg sync.WaitGroup
+	for i := 0; i < workerCount; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ticker := range jobs {
+				events := fetchNasdaqTickerCalendarEvent(ctx, client, ticker)
+				events = displayableUpcomingCalendarEvents(events, now, 90)
+				if len(events) == 0 {
+					results <- result{}
+					continue
+				}
+				results <- result{event: events[0], ok: true}
+			}
+		}()
+	}
+
+	go func() {
+		for _, item := range items {
+			ticker := strings.ToUpper(strings.TrimSpace(item.Ticker))
+			if ticker == "" {
+				continue
+			}
+			jobs <- ticker
+		}
+		close(jobs)
+		wg.Wait()
+		close(results)
+	}()
+
+	out := []earnings.Event{}
+	for result := range results {
+		if result.ok {
+			out = appendUniqueEvents(out, []earnings.Event{result.event})
+		}
+	}
+
+	return out
+}
+
 func removeEventsByNote(events []earnings.Event, noteFragment string) []earnings.Event {
 	noteFragment = strings.ToLower(strings.TrimSpace(noteFragment))
 	if noteFragment == "" {
@@ -1132,14 +1435,14 @@ func appendUniqueEvents(existing []earnings.Event, incoming []earnings.Event) []
 	seen := map[string]int{}
 
 	for i, event := range existing {
-		key := eventKey(event)
+		key := appendUniqueEventsKey(event)
 		if key != "" {
 			seen[key] = i
 		}
 	}
 
 	for _, event := range incoming {
-		key := eventKey(event)
+		key := appendUniqueEventsKey(event)
 		if key == "" {
 			continue
 		}
@@ -1161,7 +1464,7 @@ func appendUniqueEvents(existing []earnings.Event, incoming []earnings.Event) []
 	return existing
 }
 
-func eventKey(event earnings.Event) string {
+func appendUniqueEventsKey(event earnings.Event) string {
 	ticker := strings.ToUpper(strings.TrimSpace(event.Ticker))
 	date := strings.TrimSpace(event.EventDate)
 
@@ -1173,6 +1476,14 @@ func eventKey(event earnings.Event) string {
 }
 
 func shouldReplaceEvent(current earnings.Event, candidate earnings.Event) bool {
+	if isFutureEvent(current.EventDate) || isFutureEvent(candidate.EventDate) {
+		currentStatus := earnings.UpcomingStatusRank(current.Notes)
+		candidateStatus := earnings.UpcomingStatusRank(candidate.Notes)
+		if currentStatus != candidateStatus {
+			return candidateStatus > currentStatus
+		}
+	}
+
 	currentRealActual := hasReportedEPSActualValue(current)
 	candidateRealActual := hasReportedEPSActualValue(candidate)
 	if currentRealActual != candidateRealActual {
@@ -1182,12 +1493,16 @@ func shouldReplaceEvent(current earnings.Event, candidate earnings.Event) bool {
 	return earningsHistoryProviderPriority(candidate.Notes) > earningsHistoryProviderPriority(current.Notes)
 }
 
+func isFutureEvent(eventDate string) bool {
+	parsed, err := time.Parse("2006-01-02", strings.TrimSpace(eventDate))
+	if err != nil {
+		return false
+	}
+	return parsed.After(time.Now().Truncate(24 * time.Hour))
+}
+
 func mergeEventFields(primary earnings.Event, secondary earnings.Event) earnings.Event {
 	merged := primary
-
-	if strings.TrimSpace(merged.Quarter) == "" && strings.TrimSpace(secondary.Quarter) != "" {
-		merged.Quarter = secondary.Quarter
-	}
 
 	if !hasReportedEPSValue(merged.EPSEstimate) && hasReportedEPSValue(secondary.EPSEstimate) {
 		merged.EPSEstimate = secondary.EPSEstimate
@@ -1264,9 +1579,13 @@ func mergeEventNotes(primary string, secondary string) string {
 func earningsHistoryProviderPriority(notes string) int {
 	notes = strings.ToLower(strings.TrimSpace(notes))
 	switch {
+	case strings.Contains(notes, "official_ir_parse") || strings.Contains(notes, "confirmed_source=official_company_page"):
+		return 120
+	case strings.Contains(notes, "nasdaq_public_parse") || strings.Contains(notes, "nasdaq"):
+		return 110
 	case strings.Contains(notes, "earningsapi"):
 		return 100
-	case strings.Contains(notes, "alpha vantage"):
+	case strings.Contains(notes, "finnhub"):
 		return 90
 	case strings.Contains(notes, "api ninjas"):
 		return 80
@@ -1274,8 +1593,8 @@ func earningsHistoryProviderPriority(notes string) int {
 		return 70
 	case strings.Contains(notes, "fmp"):
 		return 60
-	case strings.Contains(notes, "finnhub"):
-		return 10
+	case strings.Contains(notes, "alpha vantage"):
+		return 50
 	default:
 		return 0
 	}
@@ -1313,6 +1632,61 @@ func candidateSet(candidates []string) map[string]bool {
 	}
 
 	return set
+}
+
+func upgradeWithConfirmedCalendar(ctx context.Context, client *earnings.ConfirmedCalendarClient, repo *earnings.Repository, events []earnings.Event) []earnings.Event {
+	if client == nil || repo == nil {
+		return events
+	}
+	if len(client.Parsers()) == 0 {
+		return events
+	}
+
+	// Try cache first — results are fresh for 12 hours
+	if cached, err := repo.GetFreshConfirmedCache(ctx, 12*time.Hour); err == nil && len(cached) > 0 {
+		results := make([]earnings.ConfirmedCalendarResult, 0, len(cached))
+		for _, entry := range cached {
+			if !entry.Confirmed {
+				continue
+			}
+			parsed, err := time.Parse("2006-01-02", entry.EarningsDate)
+			if err != nil {
+				continue
+			}
+			results = append(results, earnings.ConfirmedCalendarResult{
+				Symbol:       entry.Symbol,
+				EarningsDate: &parsed,
+				SourceName:   entry.SourceName,
+				SourceURL:    entry.SourceURL,
+				Found:        true,
+				Confidence:   0.95,
+				Notes:        entry.Notes,
+			})
+		}
+		if len(results) > 0 {
+			return earnings.UpgradeEventsWithConfirmedCalendar(events, results)
+		}
+	}
+
+	// Cache miss or empty — fetch from parsers with a tight window
+	now := time.Now()
+	startDate := now.AddDate(0, 0, -1) // just 1 day back
+	endDate := now.AddDate(0, 0, 30)   // 30 days ahead
+
+	confirmedResults := client.FetchAllParsers(ctx, startDate, endDate)
+	if len(confirmedResults) == 0 {
+		return events
+	}
+
+	// Store results in cache for next time
+	for _, r := range confirmedResults {
+		if r.EarningsDate != nil {
+			notes := earnings.ConfirmedCalendarNotes(r.SourceName, r.SourceURL)
+			repo.UpsertConfirmedCache(ctx, r.Symbol, r.EarningsDate.Format("2006-01-02"), r.SourceName, r.SourceURL, true, notes)
+		}
+	}
+
+	return earnings.UpgradeEventsWithConfirmedCalendar(events, confirmedResults)
 }
 
 func appendProviderSymbolNote(notes string, provider string, symbol string) string {

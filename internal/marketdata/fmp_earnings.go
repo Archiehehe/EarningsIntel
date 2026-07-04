@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,7 +21,6 @@ type FMPEarningsClient struct {
 type fmpEarningsRow struct {
 	Symbol       string           `json:"symbol"`
 	Date         string           `json:"date"`
-	Period       string           `json:"period"`
 	EPS          fmpOptionalFloat `json:"eps"`
 	EPSEstimated fmpOptionalFloat `json:"epsEstimated"`
 	Time         string           `json:"time"`
@@ -74,8 +72,8 @@ func (c *FMPEarningsClient) FetchEarnings(ctx context.Context, ticker string) ([
 	}
 
 	limit := len(rows)
-	if limit > 8 {
-		limit = 8
+	if limit > 12 {
+		limit = 12
 	}
 
 	events := make([]earnings.Event, 0, limit)
@@ -84,9 +82,8 @@ func (c *FMPEarningsClient) FetchEarnings(ctx context.Context, ticker string) ([
 		event := earnings.Event{
 			Ticker:      ticker,
 			EventDate:   row.Date,
-			Quarter:     row.Period,
-			EPSEstimate: formatFMPEPS(row.EPSEstimated, "estimate", ticker, row.Date),
-			EPSActual:   formatFMPEPS(row.EPS, "actual", ticker, row.Date),
+			EPSEstimate: formatFMPEPS(row.EPSEstimated),
+			EPSActual:   formatFMPEPS(row.EPS),
 			ReactionPct: "pending",
 			Notes:       epsStateNotes("Source: FMP earnings API", row.EPSEstimated.Valid, row.EPS.Valid),
 		}
@@ -134,9 +131,8 @@ func (value *fmpOptionalFloat) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-func formatFMPEPS(value fmpOptionalFloat, field string, ticker string, eventDate string) string {
+func formatFMPEPS(value fmpOptionalFloat) string {
 	if !value.Valid {
-		log.Printf("EPS %s treated as missing provider=fmp_earnings ticker=%s date=%s", field, ticker, eventDate)
 		return "n/a"
 	}
 

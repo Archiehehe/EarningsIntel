@@ -164,15 +164,6 @@ func parseFlexibleEarningsPayload(provider string, ticker string, payload any) [
 			rowTicker = ticker
 		}
 
-		quarter := flexibleFieldString(row,
-			"fiscalQuarter",
-			"fiscal_quarter",
-			"quarter",
-			"period",
-			"fiscalDateEnding",
-			"fiscal_date_ending",
-		)
-
 		estimate, estimateValid := cleanFallbackEPSValue(flexibleFieldString(row,
 			"epsEstimate",
 			"eps_estimate",
@@ -195,7 +186,6 @@ func parseFlexibleEarningsPayload(provider string, ticker string, payload any) [
 		events = append(events, earnings.Event{
 			Ticker:        rowTicker,
 			EventDate:     eventDate,
-			Quarter:       quarter,
 			EPSEstimate:   estimate,
 			EPSActual:     actual,
 			ReactionPct:   "pending",

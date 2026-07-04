@@ -1,0 +1,266 @@
+package templates
+
+templ InsiderPage(page InsiderPageData) {
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Insiders | Earnings Intel</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css"/>
+<link rel="stylesheet" href="/static/css/app.css"/>
+<link rel="stylesheet" href="/static/css/overrides.css"/>
+</head>
+<body>
+<main class="insider-container">
+<nav class="app-nav">
+<ul>
+<li>
+<div class="brand-stack">
+<strong class="brand">Earnings Intel</strong>
+<span>Earnings and insider intelligence</span>
+</div>
+</li>
+</ul>
+<ul>
+<li><a class="nav-link" href="/">Home</a></li>
+<li><a class="nav-link" href="/portfolio">Portfolio</a></li>
+<li><a class="nav-link" href="/calendar">Calendar</a></li>
+<li><a class="nav-link" href="/insiders">Insiders</a></li>
+</ul>
+</nav>
+
+if page.Notice != "" {
+<section class="notice">
+{ page.Notice }
+</section>
+}
+
+<section class="panel insider-hero">
+<div class="kicker">Insider activity</div>
+<div class="insider-hero-grid">
+<div>
+<h1>Insider transactions dashboard</h1>
+<p>
+Track open-market buying, open-market selling, automatic sales, grants, option exercises,
+and non-open-market filings across your portfolio.
+</p>
+</div>
+<div class="insider-tab-strip">
+if !page.HasSelected {
+<a class="insider-tab active" href="/insiders">Portfolio / Watchlist</a>
+<a class="insider-tab" href="/insiders?ticker=AAPL">Single ticker</a>
+} else {
+<a class="insider-tab" href="/insiders">Portfolio / Watchlist</a>
+<a class="insider-tab active" href={ "/insiders?ticker=" + page.SelectedTicker }>Single ticker</a>
+}
+</div>
+</div>
+</section>
+
+<section class="insider-overview-grid">
+<div class="stat-card">
+<div class="stat-label">Tracked tickers</div>
+<div class="stat-value">{ page.PortfolioSummary.TrackedTickers }</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Bullish signals</div>
+<div class="stat-value">{ page.PortfolioSummary.Bullish }</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Bearish signals</div>
+<div class="stat-value">{ page.PortfolioSummary.Bearish }</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Routine / neutral</div>
+<div class="stat-value">{ page.PortfolioSummary.Neutral + page.PortfolioSummary.Automatic }</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Open-market buys</div>
+<div class="stat-value">{ page.PortfolioSummary.OpenMarketBuys }</div>
+<div class="stat-subvalue">{ InsiderShares(page.PortfolioSummary.OpenMarketBuyShares) }</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Open-market sells</div>
+<div class="stat-value">{ page.PortfolioSummary.OpenMarketSells }</div>
+<div class="stat-subvalue">{ InsiderShares(page.PortfolioSummary.OpenMarketSellShares) }</div>
+</div>
+<div class="stat-card">
+<div class="stat-label">Latest filing</div>
+<div class="stat-value">{ page.PortfolioSummary.LatestFilingDate }</div>
+</div>
+</section>
+
+<section class="insider-layout">
+<section class="panel insider-panel">
+<div class="panel-header compact-header">
+<div>
+<h3>Single ticker</h3>
+<p>Jump straight into one company without turning the page into a bulk test form.</p>
+</div>
+</div>
+
+<form class="insider-picker" method="get" action="/insiders">
+<label for="ticker">Ticker</label>
+<div class="insider-picker-row">
+<input id="ticker" name="ticker" type="text" value={ page.SelectedTicker } placeholder="AAPL" maxlength="12"/>
+<button type="submit">View ticker</button>
+</div>
+</form>
+
+if page.HasSelected {
+<div class="insider-selected-header">
+<div>
+<div class="kicker">Selected ticker</div>
+<h2>{ page.SelectedTicker }</h2>
+<p>{ page.SelectedCompanyName }</p>
+</div>
+<div class={ page.SelectedSummary.SignalClass + " insider-signal-pill" }>{ page.SelectedSummary.SignalLabel }</div>
+</div>
+
+<p class="insider-signal-detail">{ page.SelectedSummary.SignalDetail }</p>
+
+<div class="insider-summary-grid">
+<div class="metric-mini-card">
+<span>Transactions</span>
+<strong>{ page.SelectedSummary.TransactionCount }</strong>
+</div>
+<div class="metric-mini-card">
+<span>Open-market buys</span>
+<strong>{ page.SelectedSummary.OpenMarketBuys }</strong>
+<small>{ InsiderShares(page.SelectedSummary.OpenMarketBuyShares) }</small>
+</div>
+<div class="metric-mini-card">
+<span>Open-market sells</span>
+<strong>{ page.SelectedSummary.OpenMarketSells }</strong>
+<small>{ InsiderShares(page.SelectedSummary.OpenMarketSellShares) }</small>
+</div>
+<div class="metric-mini-card">
+<span>Routine rows</span>
+<strong>{ page.SelectedSummary.AutomaticSales + page.SelectedSummary.Grants + page.SelectedSummary.OptionExercises + page.SelectedSummary.NonOpenMarket }</strong>
+</div>
+<div class="metric-mini-card">
+<span>Net open-market shares</span>
+<strong>{ InsiderShares(page.SelectedSummary.NetOpenMarketShares) }</strong>
+<small>{ InsiderCurrency(page.SelectedSummary.NetOpenMarketValue) }</small>
+</div>
+<div class="metric-mini-card">
+<span>Latest filing</span>
+<strong>{ page.SelectedSummary.LatestFilingDate }</strong>
+</div>
+</div>
+
+<div class="insider-action-row">
+<a class="nav-link" href={ "/ticker/" + page.SelectedTicker }>Open ticker detail</a>
+<form method="post" action={ "/ticker/" + page.SelectedTicker + "/insiders/sync" } data-loading-form data-loading-text="Refreshing insider data...">
+<button type="submit">Refresh selected</button>
+</form>
+</div>
+} else {
+<div class="empty-state insider-empty">
+Pick a ticker above to see a cleaner, investor-facing breakdown of the latest insider filings.
+</div>
+}
+</section>
+
+<section class="panel insider-panel">
+<div class="panel-header compact-header">
+<div>
+<h3>Portfolio / watchlist</h3>
+<p>Ranked by signal so bullish, bearish, and routine activity stand apart immediately.</p>
+</div>
+<form method="post" action="/insiders/sync-all" data-loading-form data-loading-text="Refreshing insider data...">
+<button type="submit" class="secondary">Refresh insiders</button>
+</form>
+</div>
+
+if len(page.WatchlistSummaries) == 0 {
+<div class="empty-state">
+No portfolio tickers tracked yet. Add symbols in Portfolio first, then come back here for insider tracking.
+</div>
+} else {
+<div class="table-wrap insider-table-wrap">
+<table class="insider-table">
+<thead>
+<tr>
+<th>Ticker</th>
+<th>Signal</th>
+<th>Buys</th>
+<th>Sells</th>
+<th>Routine</th>
+<th>Net shares</th>
+<th>Latest filing</th>
+</tr>
+</thead>
+<tbody>
+for _, summary := range page.WatchlistSummaries {
+<tr>
+<td>
+<a class="ticker-pill" href={ "/ticker/" + summary.Ticker }>{ summary.Ticker }</a>
+<div class="insider-row-company">{ summary.CompanyName }</div>
+</td>
+<td><span class={ summary.SignalClass + " insider-signal-pill" }>{ summary.SignalLabel }</span></td>
+<td class="numeric-cell">{ summary.OpenMarketBuys }</td>
+<td class="numeric-cell">{ summary.OpenMarketSells }</td>
+<td class="numeric-cell">{ summary.AutomaticSales + summary.Grants + summary.OptionExercises + summary.NonOpenMarket }</td>
+<td class="numeric-cell">{ InsiderShares(summary.NetOpenMarketShares) }</td>
+<td>{ summary.LatestFilingDate }</td>
+</tr>
+}
+</tbody>
+</table>
+</div>
+}
+</section>
+</section>
+
+if page.HasSelected {
+<section class="panel insider-panel">
+<div class="panel-header compact-header">
+<div>
+<h3>Recent transactions</h3>
+<p>Open-market buys and sells are separated from grants, exercises, and non-open-market items.</p>
+</div>
+</div>
+
+if len(page.SelectedTransactions) == 0 {
+<div class="empty-state">
+No insider transactions are cached yet for this ticker.
+</div>
+} else {
+<div class="table-wrap insider-table-wrap">
+<table class="insider-table insider-transaction-table">
+<thead>
+<tr>
+<th>Transaction</th>
+<th>Insider</th>
+<th>Category</th>
+<th class="numeric-cell">Shares</th>
+<th class="numeric-cell">Value</th>
+<th>Tone</th>
+<th>Filing</th>
+</tr>
+</thead>
+<tbody>
+for _, transaction := range page.SelectedTransactions {
+<tr>
+<td>{ transaction.TransactionDate }</td>
+<td>{ transaction.Name }</td>
+<td>{ InsiderTransactionSignalLabel(transaction) }</td>
+<td class="numeric-cell">{ InsiderShares(transaction.Shares) }</td>
+<td class="numeric-cell">{ InsiderCurrency(transaction.Value) }</td>
+<td><span class={ InsiderTransactionSignalClass(transaction) + " insider-tone-pill" }>{ InsiderTransactionSignalTone(transaction) }</span></td>
+<td>{ transaction.FilingDate }</td>
+</tr>
+}
+</tbody>
+</table>
+</div>
+}
+</section>
+}
+
+</main>
+</body>
+</html>
+}

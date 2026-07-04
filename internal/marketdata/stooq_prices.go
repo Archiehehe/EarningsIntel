@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -69,15 +70,40 @@ func parseStooqDailyCSV(resp *http.Response) ([]PricePoint, error) {
 		return nil, fmt.Errorf("Stooq request failed with status %d", resp.StatusCode)
 	}
 
-	reader := csv.NewReader(resp.Body)
+	bodyBytes, readErr := io.ReadAll(resp.Body)
+	if readErr != nil {
+		return nil, fmt.Errorf("Stooq response read error: %w", readErr)
+	}
+
+	body := string(bodyBytes)
+	trimmed := strings.TrimSpace(body)
+	if trimmed == "" {
+		return nil, fmt.Errorf("Stooq returned empty response")
+	}
+
+	firstLine := trimmed
+	if idx := strings.IndexByte(trimmed, '\n'); idx >= 0 {
+		firstLine = trimmed[:idx]
+	}
+	firstLine = strings.TrimSpace(firstLine)
+
+	if !strings.HasPrefix(strings.ToLower(firstLine), "date") && !strings.HasPrefix(strings.ToLower(firstLine), "date,") && !strings.HasPrefix(strings.ToLower(firstLine), "\"date\"") {
+		if strings.HasPrefix(strings.ToLower(trimmed), "<!doctype") || strings.HasPrefix(strings.ToLower(trimmed), "<html") || strings.HasPrefix(strings.ToLower(trimmed), "<?xml") {
+			return nil, fmt.Errorf("Stooq returned HTML/error page instead of CSV (status %d)", resp.StatusCode)
+		}
+		return nil, fmt.Errorf("Stooq response does not start with expected CSV header")
+	}
+
+	reader := csv.NewReader(strings.NewReader(body))
 	reader.FieldsPerRecord = -1
+	reader.LazyQuotes = true
 
 	records, err := reader.ReadAll()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("Stooq CSV parse error: %s", sanitizeStooqError(err))
 	}
 	if len(records) < 2 {
-		return nil, fmt.Errorf("Stooq returned no rows")
+		return nil, fmt.Errorf("Stooq returned no data rows")
 	}
 
 	header := map[string]int{}
@@ -121,6 +147,14 @@ func parseStooqDailyCSV(resp *http.Response) ([]PricePoint, error) {
 	})
 
 	return points, nil
+}
+
+func sanitizeStooqError(err error) string {
+	msg := err.Error()
+	if len(msg) > 80 {
+		msg = msg[:80] + "..."
+	}
+	return strings.ReplaceAll(msg, "\n", " ")
 }
 
 func uniqueStringSlice(values []string) []string {

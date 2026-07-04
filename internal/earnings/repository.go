@@ -15,7 +15,6 @@ type Event struct {
 	ID            int64
 	Ticker        string
 	EventDate     string
-	Quarter       string
 	EPSEstimate   string
 	EPSActual     string
 	ReactionPct   string
@@ -30,7 +29,6 @@ type PortfolioEvent struct {
 	Ticker        string
 	CompanyName   string
 	EventDate     string
-	Quarter       string
 	EPSEstimate   string
 	EPSActual     string
 	Reaction1DPct string
@@ -43,8 +41,160 @@ type Repository struct {
 	db *sql.DB
 }
 
+type IRConfirmationCacheEntry struct {
+	Symbol       string
+	ExpectedDate string
+	Confirmed    bool
+	SourceURL    string
+	Notes        string
+	CheckedAt    string
+}
+
 func NewRepository(db *sql.DB) *Repository {
 	return &Repository{db: db}
+}
+
+func (r *Repository) GetFreshIRConfirmation(ctx context.Context, symbol string, expectedDate string, maxAge time.Duration) (IRConfirmationCacheEntry, bool, error) {
+	symbol = strings.ToUpper(strings.TrimSpace(symbol))
+	expectedDate = strings.TrimSpace(expectedDate)
+	if symbol == "" || expectedDate == "" || maxAge <= 0 {
+		return IRConfirmationCacheEntry{}, false, nil
+	}
+
+	var entry IRConfirmationCacheEntry
+	var confirmed int
+	var sourceURL sql.NullString
+	var notes sql.NullString
+
+	err := r.db.QueryRowContext(ctx, `
+SELECT
+symbol,
+expected_date,
+confirmed,
+source_url,
+notes,
+checked_at
+FROM ir_confirmation_cache
+WHERE symbol = ?
+  AND expected_date = ?
+  AND checked_at >= datetime('now', ?)
+`, symbol, expectedDate, fmt.Sprintf("-%d seconds", int(maxAge.Seconds()))).Scan(
+		&entry.Symbol,
+		&entry.ExpectedDate,
+		&confirmed,
+		&sourceURL,
+		&notes,
+		&entry.CheckedAt,
+	)
+	if err == sql.ErrNoRows {
+		return IRConfirmationCacheEntry{}, false, nil
+	}
+	if err != nil {
+		return IRConfirmationCacheEntry{}, false, err
+	}
+
+	entry.Confirmed = confirmed != 0
+	entry.SourceURL = sourceURL.String
+	entry.Notes = notes.String
+
+	return entry, true, nil
+}
+
+// ConfirmedCalendarCacheEntry represents a cached confirmed calendar result.
+type ConfirmedCalendarCacheEntry struct {
+	Symbol       string
+	EarningsDate string
+	SourceName   string
+	SourceURL    string
+	Confirmed    bool
+	Notes        string
+	CheckedAt    string
+}
+
+func (r *Repository) GetFreshConfirmedCache(ctx context.Context, maxAge time.Duration) ([]ConfirmedCalendarCacheEntry, error) {
+	if maxAge <= 0 {
+		maxAge = 24 * time.Hour
+	}
+	rows, err := r.db.QueryContext(ctx, `
+SELECT symbol, earnings_date, source_name, source_url, confirmed, notes, checked_at
+FROM confirmed_calendar_cache
+WHERE checked_at >= datetime('now', ?)
+ORDER BY earnings_date
+`, fmt.Sprintf("-%d seconds", int(maxAge.Seconds())))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var entries []ConfirmedCalendarCacheEntry
+	for rows.Next() {
+		var e ConfirmedCalendarCacheEntry
+		var confirmed int
+		var sourceURL, notes sql.NullString
+		if err := rows.Scan(&e.Symbol, &e.EarningsDate, &e.SourceName, &sourceURL, &confirmed, &notes, &e.CheckedAt); err != nil {
+			continue
+		}
+		e.SourceURL = sourceURL.String
+		e.Notes = notes.String
+		e.Confirmed = confirmed != 0
+		entries = append(entries, e)
+	}
+	return entries, rows.Err()
+}
+
+func (r *Repository) UpsertConfirmedCache(ctx context.Context, symbol string, earningsDate string, sourceName string, sourceURL string, confirmed bool, notes string) error {
+	symbol = strings.ToUpper(strings.TrimSpace(symbol))
+	earningsDate = strings.TrimSpace(earningsDate)
+	sourceName = strings.TrimSpace(sourceName)
+	if symbol == "" || earningsDate == "" || sourceName == "" {
+		return nil
+	}
+	confirmedInt := 0
+	if confirmed {
+		confirmedInt = 1
+	}
+	_, err := r.db.ExecContext(ctx, `
+INSERT INTO confirmed_calendar_cache (symbol, earnings_date, source_name, source_url, confirmed, notes, checked_at)
+VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+ON CONFLICT(symbol, earnings_date, source_name) DO UPDATE SET
+source_url = excluded.source_url,
+confirmed = excluded.confirmed,
+notes = excluded.notes,
+checked_at = CURRENT_TIMESTAMP
+`, symbol, earningsDate, sourceName, strings.TrimSpace(sourceURL), confirmedInt, strings.TrimSpace(notes))
+	return err
+}
+
+func (r *Repository) UpsertIRConfirmation(ctx context.Context, symbol string, expectedDate string, confirmed bool, sourceURL string, notes string) error {
+	symbol = strings.ToUpper(strings.TrimSpace(symbol))
+	expectedDate = strings.TrimSpace(expectedDate)
+	if symbol == "" || expectedDate == "" {
+		return nil
+	}
+
+	confirmedInt := 0
+	if confirmed {
+		confirmedInt = 1
+	}
+
+	_, err := r.db.ExecContext(ctx, `
+INSERT INTO ir_confirmation_cache (
+symbol,
+expected_date,
+confirmed,
+source_url,
+notes,
+checked_at
+)
+VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+ON CONFLICT(symbol, expected_date) DO UPDATE SET
+confirmed = excluded.confirmed,
+source_url = excluded.source_url,
+notes = excluded.notes,
+checked_at = CURRENT_TIMESTAMP
+`, symbol, expectedDate, confirmedInt, strings.TrimSpace(sourceURL), strings.TrimSpace(notes))
+
+	return err
 }
 
 func (r *Repository) ListByTicker(ctx context.Context, ticker string) ([]Event, error) {
@@ -55,7 +205,6 @@ SELECT
 id,
 ticker,
 event_date,
-COALESCE(quarter, ''),
 COALESCE(eps_estimate, ''),
 COALESCE(eps_actual, ''),
 COALESCE(reaction_pct, ''),
@@ -82,7 +231,6 @@ ORDER BY event_date DESC
 			&event.ID,
 			&event.Ticker,
 			&event.EventDate,
-			&event.Quarter,
 			&event.EPSEstimate,
 			&event.EPSActual,
 			&event.ReactionPct,
@@ -131,7 +279,6 @@ SELECT
 e.ticker,
 COALESCE(w.company_name, e.ticker),
 e.event_date,
-COALESCE(e.quarter, ''),
 COALESCE(e.eps_estimate, ''),
 COALESCE(e.eps_actual, ''),
 COALESCE(e.reaction_1d_pct, 'n/a'),
@@ -160,7 +307,6 @@ ORDER BY e.event_date ` + orderDirection + `, e.ticker ASC
 			&event.Ticker,
 			&event.CompanyName,
 			&event.EventDate,
-			&event.Quarter,
 			&event.EPSEstimate,
 			&event.EPSActual,
 			&event.Reaction1DPct,
@@ -192,7 +338,6 @@ func (r *Repository) Create(ctx context.Context, event Event) error {
 INSERT INTO earnings_events (
 ticker,
 event_date,
-quarter,
 eps_estimate,
 eps_actual,
 reaction_pct,
@@ -201,11 +346,10 @@ reaction_3d_pct,
 reaction_1w_pct,
 notes
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 		event.Ticker,
 		event.EventDate,
-		event.Quarter,
 		event.EPSEstimate,
 		event.EPSActual,
 		event.ReactionPct,
@@ -240,7 +384,6 @@ func (r *Repository) ReplaceForTicker(ctx context.Context, ticker string, events
 INSERT INTO earnings_events (
 ticker,
 event_date,
-quarter,
 eps_estimate,
 eps_actual,
 reaction_pct,
@@ -249,11 +392,10 @@ reaction_3d_pct,
 reaction_1w_pct,
 notes
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `,
 			event.Ticker,
 			event.EventDate,
-			event.Quarter,
 			event.EPSEstimate,
 			event.EPSActual,
 			event.ReactionPct,
@@ -283,7 +425,6 @@ func normalizeEvents(events []Event) []Event {
 func normalizeEvent(event Event) Event {
 	event.Ticker = strings.ToUpper(strings.TrimSpace(event.Ticker))
 	event.EventDate = strings.TrimSpace(event.EventDate)
-	event.Quarter = strings.TrimSpace(event.Quarter)
 	event.EPSEstimate = normalizeEPSField(event.EPSEstimate)
 	event.EPSActual = normalizeEPSField(event.EPSActual)
 	event.ReactionPct = normalizeReactionField(event.ReactionPct)
@@ -308,7 +449,6 @@ func normalizePortfolioEvent(event PortfolioEvent) PortfolioEvent {
 	event.Ticker = strings.ToUpper(strings.TrimSpace(event.Ticker))
 	event.CompanyName = strings.TrimSpace(event.CompanyName)
 	event.EventDate = strings.TrimSpace(event.EventDate)
-	event.Quarter = strings.TrimSpace(event.Quarter)
 	event.EPSEstimate = normalizeEPSField(event.EPSEstimate)
 	event.EPSActual = normalizeEPSField(event.EPSActual)
 	event.Reaction1DPct = normalizeReactionField(event.Reaction1DPct)
@@ -343,7 +483,9 @@ func DeduplicateUpcomingEvents(events []Event) []Event {
 
 	for _, event := range events {
 		if isFutureEventDate(event.EventDate) {
-			upcoming = append(upcoming, event)
+			if IsDisplayableUpcomingNotes(event.Notes) {
+				upcoming = append(upcoming, event)
+			}
 			continue
 		}
 		reported = append(reported, event)
@@ -371,7 +513,9 @@ func DeduplicateUpcomingPortfolioEvents(events []PortfolioEvent) []PortfolioEven
 
 	for _, event := range events {
 		if isFutureEventDate(event.EventDate) {
-			upcoming = append(upcoming, event)
+			if IsDisplayableUpcomingNotes(event.Notes) {
+				upcoming = append(upcoming, event)
+			}
 			continue
 		}
 		reported = append(reported, event)
@@ -396,7 +540,6 @@ func DeduplicateUpcomingPortfolioEvents(events []PortfolioEvent) []PortfolioEven
 type upcomingAdapter[T any] interface {
 	ticker(T) string
 	eventDate(T) string
-	quarter(T) string
 	epsEstimate(T) string
 	notes(T) string
 	createdAt(T) string
@@ -406,7 +549,6 @@ type upcomingGroup[T any] struct {
 	best      T
 	hasBest   bool
 	startDate time.Time
-	quarter   string
 	members   []T
 }
 
@@ -414,7 +556,6 @@ type eventAdapter struct{}
 
 func (eventAdapter) ticker(event Event) string      { return event.Ticker }
 func (eventAdapter) eventDate(event Event) string   { return event.EventDate }
-func (eventAdapter) quarter(event Event) string     { return event.Quarter }
 func (eventAdapter) epsEstimate(event Event) string { return event.EPSEstimate }
 func (eventAdapter) notes(event Event) string       { return event.Notes }
 func (eventAdapter) createdAt(event Event) string   { return event.CreatedAt }
@@ -423,7 +564,6 @@ type portfolioEventAdapter struct{}
 
 func (portfolioEventAdapter) ticker(event PortfolioEvent) string      { return event.Ticker }
 func (portfolioEventAdapter) eventDate(event PortfolioEvent) string   { return event.EventDate }
-func (portfolioEventAdapter) quarter(event PortfolioEvent) string     { return event.Quarter }
 func (portfolioEventAdapter) epsEstimate(event PortfolioEvent) string { return event.EPSEstimate }
 func (portfolioEventAdapter) notes(event PortfolioEvent) string       { return event.Notes }
 func (portfolioEventAdapter) createdAt(event PortfolioEvent) string   { return "" }
@@ -452,7 +592,6 @@ func deduplicateUpcoming[T any](events []T, adapter upcomingAdapter[T]) []T {
 				best:      event,
 				hasBest:   true,
 				startDate: eventDate,
-				quarter:   canonicalQuarter(adapter.quarter(event)),
 				members:   []T{event},
 			})
 			continue
@@ -477,7 +616,6 @@ func deduplicateUpcoming[T any](events []T, adapter upcomingAdapter[T]) []T {
 
 func findUpcomingGroup[T any](groups []upcomingGroup[T], event T, eventDate time.Time, adapter upcomingAdapter[T]) int {
 	eventTicker := strings.ToUpper(strings.TrimSpace(adapter.ticker(event)))
-	eventQuarter := canonicalQuarter(adapter.quarter(event))
 
 	for i, group := range groups {
 		groupTicker := strings.ToUpper(strings.TrimSpace(adapter.ticker(group.best)))
@@ -485,14 +623,8 @@ func findUpcomingGroup[T any](groups []upcomingGroup[T], event T, eventDate time
 			continue
 		}
 
-		if eventQuarter != "" && group.quarter != "" && eventQuarter == group.quarter {
+		if absDuration(eventDate.Sub(group.startDate)) <= 14*24*time.Hour {
 			return i
-		}
-
-		if eventQuarter == "" || group.quarter == "" {
-			if absDuration(eventDate.Sub(group.startDate)) <= 14*24*time.Hour {
-				return i
-			}
 		}
 	}
 
@@ -500,16 +632,10 @@ func findUpcomingGroup[T any](groups []upcomingGroup[T], event T, eventDate time
 }
 
 func shouldReplaceUpcoming[T any](current T, candidate T, adapter upcomingAdapter[T]) bool {
-	currentConfirmed := isConfirmedUpcoming(adapter.notes(current))
-	candidateConfirmed := isConfirmedUpcoming(adapter.notes(candidate))
-	if currentConfirmed != candidateConfirmed {
-		return candidateConfirmed
-	}
-
-	currentQuarter := canonicalQuarter(adapter.quarter(current)) != ""
-	candidateQuarter := canonicalQuarter(adapter.quarter(candidate)) != ""
-	if currentQuarter != candidateQuarter {
-		return candidateQuarter
+	currentStatus := UpcomingStatusRank(adapter.notes(current))
+	candidateStatus := UpcomingStatusRank(adapter.notes(candidate))
+	if currentStatus != candidateStatus {
+		return candidateStatus > currentStatus
 	}
 
 	currentEstimate := hasEPSValue(adapter.epsEstimate(current))
@@ -535,12 +661,6 @@ func shouldReplaceUpcoming[T any](current T, candidate T, adapter upcomingAdapte
 
 func mergeUpcomingMetadata[T any](best *T, members []T, adapter upcomingAdapter[T]) {
 	for _, member := range members {
-		if canonicalQuarter(adapter.quarter(*best)) == "" {
-			if quarter := canonicalQuarter(adapter.quarter(member)); quarter != "" {
-				setUpcomingQuarter(best, adapter.quarter(member), adapter)
-			}
-		}
-
 		if !hasEPSValue(adapter.epsEstimate(*best)) && hasEPSValue(adapter.epsEstimate(member)) {
 			setUpcomingEPSEstimate(best, adapter.epsEstimate(member), adapter)
 		}
@@ -607,133 +727,12 @@ func deduplicateReportedPortfolio(events []PortfolioEvent) []PortfolioEvent {
 
 func reportedGroupKey(event Event) string {
 	ticker := strings.ToUpper(event.Ticker)
-
-	year, qtr, ok := extractFiscalQuarter(event.Ticker, event.Quarter, event.EventDate)
-	if ok {
-		return fmt.Sprintf("%s|FQ%dY%d", ticker, qtr, year)
-	}
-
 	return ticker + "|" + event.EventDate
 }
 
 func reportedGroupKeyPortfolio(event PortfolioEvent) string {
 	ticker := strings.ToUpper(event.Ticker)
-
-	year, qtr, ok := extractFiscalQuarterFromEvent(event.Ticker, event.Quarter, event.EventDate)
-	if ok {
-		return fmt.Sprintf("%s|FQ%dY%d", ticker, qtr, year)
-	}
-
 	return ticker + "|" + event.EventDate
-}
-
-func extractFiscalQuarter(ticker string, quarterField string, eventDate string) (int, int, bool) {
-	if q, y, ok := parseQuarterField(quarterField); ok {
-		return q, y, true
-	}
-
-	date, err := time.Parse("2006-01-02", eventDate)
-	if err != nil {
-		return 0, 0, false
-	}
-
-	q, y := eventDateToFiscalQuarter(ticker, date)
-	return q, y, true
-}
-
-func extractFiscalQuarterFromEvent(ticker string, quarterField string, eventDate string) (int, int, bool) {
-	if q, y, ok := parseQuarterField(quarterField); ok {
-		return q, y, true
-	}
-
-	date, err := time.Parse("2006-01-02", eventDate)
-	if err != nil {
-		return 0, 0, false
-	}
-
-	q, y := eventDateToFiscalQuarter(ticker, date)
-	return q, y, true
-}
-
-func parseQuarterField(value string) (int, int, bool) {
-	value = strings.ToUpper(strings.TrimSpace(value))
-	if value == "" || value == "N/A" || value == "PENDING" || value == "UPCOMING" || value == "NULL" || value == "NONE" {
-		return 0, 0, false
-	}
-
-	if date, err := time.Parse("2006-01-02", value); err == nil {
-		q := (int(date.Month()) + 2) / 3
-		return q, date.Year(), true
-	}
-
-	cleaned := strings.ReplaceAll(value, "FY", " ")
-	cleaned = strings.ReplaceAll(cleaned, "-", " ")
-	fields := strings.Fields(cleaned)
-
-	for i, f := range fields {
-		if strings.HasPrefix(f, "Q") && len(f) >= 2 {
-			qStr := f[1:]
-			q, err := strconv.Atoi(qStr)
-			if err == nil && q >= 1 && q <= 4 {
-				for j, f2 := range fields {
-					if i != j && len(f2) == 4 {
-						y, err := strconv.Atoi(f2)
-						if err == nil && y >= 2000 && y <= 2100 {
-							return q, y, true
-						}
-					}
-				}
-			}
-		}
-	}
-
-	for i, f := range fields {
-		if len(f) == 4 {
-			y, err := strconv.Atoi(f)
-			if err == nil && y >= 2000 && y <= 2100 {
-				for j, f2 := range fields {
-					if i != j && strings.HasPrefix(f2, "Q") && len(f2) >= 2 {
-						qStr := f2[1:]
-						q, err := strconv.Atoi(qStr)
-						if err == nil && q >= 1 && q <= 4 {
-							return q, y, true
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return 0, 0, false
-}
-
-func eventDateToFiscalQuarter(ticker string, date time.Time) (int, int) {
-	fyEnd := fiscalYearEndMonth(ticker)
-	fyStartMonth := int(fyEnd)%12 + 1
-
-	month := int(date.Month())
-	offset := (month - fyStartMonth + 12) % 12
-	qtr := offset/3 + 1
-
-	fiscalYear := date.Year()
-	if month < fyStartMonth {
-		fiscalYear--
-	}
-
-	return qtr, fiscalYear
-}
-
-func fiscalYearEndMonth(ticker string) int {
-	switch strings.ToUpper(strings.TrimSpace(ticker)) {
-	case "BABA":
-		return 3
-	case "AAPL":
-		return 9
-	case "NVDA", "CRWD", "SNOW":
-		return 1
-	default:
-		return 12
-	}
 }
 
 func selectBestReportedEvent(events []Event) Event {
@@ -761,10 +760,6 @@ func selectBestReportedEvent(events []Event) Event {
 	for i, event := range events {
 		if i == bestIdx {
 			continue
-		}
-
-		if isMissingQuarter(result.Quarter) && !isMissingQuarter(event.Quarter) {
-			result.Quarter = event.Quarter
 		}
 
 		if !hasEPSValue(result.EPSEstimate) && hasEPSValue(event.EPSEstimate) {
@@ -826,10 +821,6 @@ func selectBestReportedPortfolioEvent(events []PortfolioEvent) PortfolioEvent {
 			continue
 		}
 
-		if isMissingQuarter(result.Quarter) && !isMissingQuarter(event.Quarter) {
-			result.Quarter = event.Quarter
-		}
-
 		if !hasEPSValue(result.EPSEstimate) && hasEPSValue(event.EPSEstimate) {
 			result.EPSEstimate = event.EPSEstimate
 		}
@@ -875,10 +866,6 @@ func scoreReportedEvent(event Event) int {
 		score += 2
 	}
 
-	if canonicalQuarter(event.Quarter) != "" {
-		score += 1
-	}
-
 	return score
 }
 
@@ -897,16 +884,7 @@ func scoreReportedPortfolioEvent(event PortfolioEvent) int {
 		score += 2
 	}
 
-	if canonicalQuarter(event.Quarter) != "" {
-		score += 1
-	}
-
 	return score
-}
-
-func isMissingQuarter(value string) bool {
-	value = strings.TrimSpace(value)
-	return value == "" || strings.EqualFold(value, "n/a") || strings.EqualFold(value, "pending") || strings.EqualFold(value, "null") || strings.EqualFold(value, "none")
 }
 
 func reactionValuePresent(value string) bool {
@@ -934,9 +912,13 @@ func mergeReportedNotes(primary string, secondary string) string {
 func reportedProviderPriority(notes string) int {
 	notes = strings.ToLower(strings.TrimSpace(notes))
 	switch {
+	case strings.Contains(notes, "official_ir_parse") || strings.Contains(notes, "confirmed_source=official_company_page"):
+		return 120
+	case strings.Contains(notes, "nasdaq_public_parse") || strings.Contains(notes, "nasdaq"):
+		return 110
 	case strings.Contains(notes, "earningsapi"):
 		return 100
-	case strings.Contains(notes, "alpha vantage"):
+	case strings.Contains(notes, "finnhub"):
 		return 90
 	case strings.Contains(notes, "api ninjas"):
 		return 80
@@ -944,8 +926,8 @@ func reportedProviderPriority(notes string) int {
 		return 70
 	case strings.Contains(notes, "fmp"):
 		return 60
-	case strings.Contains(notes, "finnhub"):
-		return 10
+	case strings.Contains(notes, "alpha vantage"):
+		return 50
 	default:
 		return 0
 	}
@@ -975,15 +957,6 @@ func sortUpcomingPortfolioEventsAsc(events []PortfolioEvent) {
 	})
 }
 
-func setUpcomingQuarter[T any](best *T, quarter string, adapter upcomingAdapter[T]) {
-	switch target := any(best).(type) {
-	case *Event:
-		target.Quarter = quarter
-	case *PortfolioEvent:
-		target.Quarter = quarter
-	}
-}
-
 func setUpcomingEPSEstimate[T any](best *T, estimate string, adapter upcomingAdapter[T]) {
 	switch target := any(best).(type) {
 	case *Event:
@@ -993,35 +966,101 @@ func setUpcomingEPSEstimate[T any](best *T, estimate string, adapter upcomingAda
 	}
 }
 
-func canonicalQuarter(value string) string {
-	value = strings.ToUpper(strings.TrimSpace(value))
-	if value == "" || value == "N/A" || value == "PENDING" || value == "UPCOMING" {
-		return ""
-	}
-
-	return strings.Join(strings.Fields(value), " ")
-}
-
 func hasEPSValue(value string) bool {
 	value = strings.TrimSpace(value)
 	return value != "" && !strings.EqualFold(value, "n/a") && !strings.EqualFold(value, "pending")
 }
 
 func isConfirmedUpcoming(notes string) bool {
+	return IsConfirmedUpcomingNotes(notes)
+}
+
+func IsConfirmedUpcomingNotes(notes string) bool {
 	notes = strings.ToLower(strings.TrimSpace(notes))
 	if notes == "" {
 		return false
 	}
 
-	return !strings.Contains(notes, "upcoming") && !strings.Contains(notes, "estimated")
+	return strings.Contains(notes, "confirmed_source=official_company_page") ||
+		strings.Contains(notes, "confirmed_source=official_ir") ||
+		strings.Contains(notes, "method=official_ir_parse") ||
+		strings.Contains(notes, "method=confirmed_calendar_parse") ||
+		strings.Contains(notes, "source_confidence=confirmed")
+}
+
+func IsEstimatedUpcomingNotes(notes string) bool {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	if notes == "" {
+		return false
+	}
+
+	return strings.Contains(notes, "source_confidence=estimated")
+}
+
+func IsProjectedUpcomingNotes(notes string) bool {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	if notes == "" {
+		return false
+	}
+
+	return strings.Contains(notes, "source_confidence=projected") ||
+		strings.Contains(notes, "projected_source=") ||
+		strings.Contains(notes, "status=projected")
+}
+
+func IsDisplayableUpcomingNotes(notes string) bool {
+	status := UpcomingStatusRank(notes)
+	if status <= 0 {
+		return false
+	}
+
+	return true
+}
+
+func UpcomingStatusLabel(notes string) string {
+	switch UpcomingStatusRank(notes) {
+	case 3:
+		return "CONFIRMED"
+	case 2:
+		return "ESTIMATED"
+	case 1:
+		return "PROJECTED"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+func UpcomingStatusRank(notes string) int {
+	notes = strings.ToLower(strings.TrimSpace(notes))
+	if notes == "" ||
+		strings.Contains(notes, "status=no_earnings") ||
+		strings.Contains(notes, "source_confidence=no_earnings") ||
+		strings.Contains(notes, "status=unknown") ||
+		strings.Contains(notes, "source_confidence=unknown") {
+		return 0
+	}
+	if IsConfirmedUpcomingNotes(notes) {
+		return 3
+	}
+	if IsEstimatedUpcomingNotes(notes) {
+		return 2
+	}
+	if IsProjectedUpcomingNotes(notes) {
+		return 1
+	}
+	return 0
 }
 
 func providerPriority(notes string) int {
 	notes = strings.ToLower(strings.TrimSpace(notes))
 	switch {
+	case strings.Contains(notes, "official_ir_parse") || strings.Contains(notes, "confirmed_source=official_company_page"):
+		return 120
+	case strings.Contains(notes, "nasdaq_public_parse") || strings.Contains(notes, "nasdaq"):
+		return 110
 	case strings.Contains(notes, "earningsapi"):
 		return 100
-	case strings.Contains(notes, "alpha vantage"):
+	case strings.Contains(notes, "finnhub"):
 		return 90
 	case strings.Contains(notes, "api ninjas"):
 		return 80
@@ -1029,8 +1068,8 @@ func providerPriority(notes string) int {
 		return 70
 	case strings.Contains(notes, "fmp"):
 		return 60
-	case strings.Contains(notes, "finnhub"):
-		return 40
+	case strings.Contains(notes, "alpha vantage"):
+		return 50
 	default:
 		return 10
 	}
@@ -1068,6 +1107,62 @@ func parseTimestamp(value string) time.Time {
 	}
 
 	return time.Time{}
+}
+
+const EPSBasisMarker = "eps_basis="
+const EPSFlagMarker = "eps_flag="
+
+func EPSFlagSuspicious() string { return "suspicious" }
+
+func IsSuspiciousEPSValue(value string, notes string) bool {
+	val := strings.TrimSpace(value)
+	if val == "" || strings.EqualFold(val, "n/a") || strings.EqualFold(val, "pending") {
+		return false
+	}
+
+	parsed, err := strconv.ParseFloat(val, 64)
+	if err != nil {
+		return false
+	}
+
+	// Values within a typical per-share range are fine
+	if parsed >= -15.0 && parsed <= 15.0 {
+		return false
+	}
+
+	basis := ExtractEPSBasis(notes)
+	if basis != "" && basis != "unknown" {
+		return false
+	}
+
+	// Check if notes contain explicit confirmation this is per-share EPS
+	notesLower := strings.ToLower(notes)
+	if strings.Contains(notesLower, "eps estimate reported") || strings.Contains(notesLower, "eps actual reported") {
+		return false
+	}
+
+	return true
+}
+
+func ExtractEPSBasis(notes string) string {
+	for _, part := range strings.Split(notes, "|") {
+		part = strings.ToLower(strings.TrimSpace(part))
+		if strings.HasPrefix(part, EPSBasisMarker) {
+			return strings.TrimPrefix(part, EPSBasisMarker)
+		}
+	}
+	return ""
+}
+
+func WithEPSBasis(notes string, basis string) string {
+	marker := EPSBasisMarker + strings.ToLower(strings.TrimSpace(basis))
+	if strings.Contains(strings.ToLower(notes), marker) {
+		return notes
+	}
+	if notes == "" {
+		return marker
+	}
+	return notes + " | " + marker
 }
 
 func absDuration(value time.Duration) time.Duration {

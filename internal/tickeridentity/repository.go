@@ -9,6 +9,7 @@ import (
 type Profile struct {
 	InputTicker     string
 	CompanyName     string
+	WebsiteURL      string
 	Exchange        string
 	Country         string
 	Currency        string
@@ -53,6 +54,7 @@ func (r *Repository) EnsureSchema(ctx context.Context) error {
 CREATE TABLE IF NOT EXISTS ticker_profiles (
 input_ticker TEXT PRIMARY KEY,
 company_name TEXT NOT NULL DEFAULT '',
+website_url TEXT NOT NULL DEFAULT '',
 exchange TEXT NOT NULL DEFAULT '',
 country TEXT NOT NULL DEFAULT '',
 currency TEXT NOT NULL DEFAULT '',
@@ -98,6 +100,16 @@ ON ticker_aliases(input_ticker, provider_name);
 		}
 	}
 
+	exists, err = r.columnExists(ctx, "ticker_profiles", "website_url")
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := r.db.ExecContext(ctx, `ALTER TABLE ticker_profiles ADD COLUMN website_url TEXT NOT NULL DEFAULT ''`); err != nil {
+			return err
+		}
+	}
+
 	return nil
 }
 
@@ -139,6 +151,7 @@ func (r *Repository) UpsertProfile(ctx context.Context, profile Profile) error {
 INSERT INTO ticker_profiles (
 input_ticker,
 company_name,
+website_url,
 exchange,
 country,
 currency,
@@ -149,9 +162,10 @@ provider_name,
 provider_symbol,
 updated_at
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
 ON CONFLICT(input_ticker) DO UPDATE SET
 company_name = excluded.company_name,
+website_url = excluded.website_url,
 exchange = excluded.exchange,
 country = excluded.country,
 currency = excluded.currency,
@@ -164,6 +178,7 @@ updated_at = CURRENT_TIMESTAMP;
 `,
 		profile.InputTicker,
 		strings.TrimSpace(profile.CompanyName),
+		strings.TrimSpace(profile.WebsiteURL),
 		strings.TrimSpace(profile.Exchange),
 		strings.TrimSpace(profile.Country),
 		strings.TrimSpace(profile.Currency),
@@ -188,6 +203,7 @@ func (r *Repository) GetProfile(ctx context.Context, ticker string) (Profile, bo
 SELECT
 input_ticker,
 company_name,
+website_url,
 exchange,
 country,
 currency,
@@ -202,6 +218,7 @@ WHERE input_ticker = ?;
 `, ticker).Scan(
 		&profile.InputTicker,
 		&profile.CompanyName,
+		&profile.WebsiteURL,
 		&profile.Exchange,
 		&profile.Country,
 		&profile.Currency,

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"insider-earnings-tracker/internal/marketdata"
+	"insider-earnings-tracker/internal/tickerclass"
 	"insider-earnings-tracker/internal/tickeridentity"
 )
 
@@ -31,7 +32,7 @@ func ResolveTickerIdentity(ctx context.Context, db *sql.DB, clients earningsClie
 	}
 	aliases = ensureBaseAliases(ticker, aliases)
 
-	if found && len(aliases) > 0 && !profileIsStale(profile, 7*24*time.Hour) {
+	if found && len(aliases) > 0 && !profileIsStale(profile, 7*24*time.Hour) && strings.TrimSpace(profile.WebsiteURL) != "" {
 		resolution := tickeridentity.Resolution{
 			Profile:    profile,
 			Aliases:    aliases,
@@ -73,11 +74,6 @@ func ResolveTickerIdentity(ctx context.Context, db *sql.DB, clients earningsClie
 	secProfile, secAliases, secErr := marketdata.FetchSECProfile(ctx, ticker)
 	recordProviderResult("sec", secProfile, secAliases, secErr)
 
-	if clients.alphaPriceTarget != nil {
-		alphaProfile, alphaAliases, alphaErr := clients.alphaPriceTarget.FetchProfile(ctx, ticker)
-		recordProviderResult("alpha", alphaProfile, alphaAliases, alphaErr)
-	}
-
 	if clients.fmpPriceTarget != nil {
 		fmpProfile, fmpAliases, fmpErr := clients.fmpPriceTarget.FetchProfile(ctx, ticker)
 		recordProviderResult("fmp", fmpProfile, fmpAliases, fmpErr)
@@ -103,9 +99,10 @@ func ResolveTickerIdentity(ctx context.Context, db *sql.DB, clients earningsClie
 			return tickeridentity.Resolution{}, err
 		}
 		log.Printf(
-			"resolved ticker profile ticker=%s company=%q exchange=%q country=%q currency=%q type=%q foreign=%t adr=%t provider=%s provider_symbol=%s",
+			"resolved ticker profile ticker=%s company=%q website=%q exchange=%q country=%q currency=%q type=%q foreign=%t adr=%t provider=%s provider_symbol=%s",
 			profile.InputTicker,
 			profile.CompanyName,
+			profile.WebsiteURL,
 			profile.Exchange,
 			profile.Country,
 			profile.Currency,
@@ -148,7 +145,7 @@ func fallbackResolution(ticker string) tickeridentity.Resolution {
 }
 
 func ensureBaseAliases(ticker string, aliases []tickeridentity.Alias) []tickeridentity.Alias {
-	providers := []string{"sentisense", "fmp", "finnhub", "alpha", "nasdaq", "twelvedata", "stooq", "securitiesdb"}
+	providers := []string{"sentisense", "fmp", "finnhub", "nasdaq", "twelvedata", "stooq", "securitiesdb"}
 	for _, provider := range providers {
 		aliases = append(aliases, tickeridentity.Alias{
 			InputTicker:    ticker,
@@ -161,9 +158,32 @@ func ensureBaseAliases(ticker string, aliases []tickeridentity.Alias) []tickerid
 	return aliases
 }
 
+func isCleanUSTicker(ticker string) bool {
+	t := strings.ToUpper(strings.TrimSpace(ticker))
+	if t == "" {
+		return false
+	}
+	if tickerclass.IsKnownETF(t) {
+		return false
+	}
+	if strings.ContainsAny(t, ".-/_") {
+		return false
+	}
+	if len(t) < 1 || len(t) > 5 {
+		return false
+	}
+	for _, ch := range t {
+		if ch < 'A' || ch > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
 func buildCandidateMap(ticker string, profile tickeridentity.Profile, aliases []tickeridentity.Alias) map[string][]string {
 	candidates := map[string][]string{}
 	common := uniqueSymbols([]string{ticker, strings.ToUpper(ticker)})
+	cleanUS := isCleanUSTicker(ticker)
 
 	for _, alias := range aliases {
 		provider := strings.ToLower(strings.TrimSpace(alias.ProviderName))
@@ -174,13 +194,16 @@ func buildCandidateMap(ticker string, profile tickeridentity.Profile, aliases []
 		if !aliasMatchesProfile(ticker, profile, alias) {
 			continue
 		}
+		if cleanUS && strings.ToUpper(symbol) != strings.ToUpper(ticker) {
+			continue
+		}
 		candidates[provider] = uniqueSymbols(append(candidates[provider], symbol))
 		if provider != "sec" && provider != "securitiesdb" {
 			common = uniqueSymbols(append(common, symbol))
 		}
 	}
 
-	for _, provider := range []string{"sentisense", "fmp", "finnhub", "alpha", "nasdaq", "twelvedata", "stooq", "securitiesdb"} {
+	for _, provider := range []string{"sentisense", "fmp", "finnhub", "nasdaq", "twelvedata", "stooq", "securitiesdb"} {
 		if provider == "securitiesdb" {
 			candidates[provider] = uniqueSymbols(append([]string{ticker}, candidates[provider]...))
 			continue
@@ -266,7 +289,49 @@ func candidateSymbols(resolution tickeridentity.Resolution, provider string, tic
 		candidates = []string{strings.ToUpper(strings.TrimSpace(ticker))}
 	}
 
-	return uniqueSymbols(candidates)
+	candidates = uniqueSymbols(candidates)
+	candidates = filterSuffixCandidates(ticker, resolution.Profile, candidates)
+
+	return candidates
+}
+
+func filterSuffixCandidates(ticker string, profile tickeridentity.Profile, candidates []string) []string {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	if ticker == "" || len(candidates) <= 1 {
+		return candidates
+	}
+
+	classType := tickerclass.Classify(ticker)
+	if classType != tickerclass.OperatingCompany {
+		return candidates
+	}
+
+	if isCleanUSTicker(ticker) {
+		return candidates
+	}
+
+	if profile.IsForeignIssuer || profile.IsADR {
+		return candidates
+	}
+
+	filtered := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		c = strings.TrimSpace(c)
+		if strings.Contains(c, ".") || strings.Contains(c, "-") || strings.Contains(c, "_") {
+			continue
+		}
+		filtered = append(filtered, c)
+	}
+
+	if len(filtered) == 0 {
+		return []string{ticker}
+	}
+
+	if len(filtered) < len(candidates) {
+		log.Printf("filtered %d suffix candidates for %s (%d kept)", len(candidates)-len(filtered), ticker, len(filtered))
+	}
+
+	return filtered
 }
 
 func uniqueSymbols(symbols []string) []string {
@@ -302,6 +367,9 @@ func mergeProfiles(ticker string, profiles []marketdata.TickerProfile) tickeride
 	for _, profile := range profiles {
 		if merged.CompanyName == "" {
 			merged.CompanyName = strings.TrimSpace(profile.CompanyName)
+		}
+		if merged.WebsiteURL == "" {
+			merged.WebsiteURL = strings.TrimSpace(profile.WebsiteURL)
 		}
 		if merged.Exchange == "" {
 			merged.Exchange = strings.TrimSpace(profile.Exchange)

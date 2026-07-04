@@ -31,7 +31,7 @@ func ReactionClass(value string) string {
 
 func EventStatusLabel(event earnings.Event) string {
 	if IsEstimatedEvent(event) {
-		return "Estimated"
+		return earnings.UpcomingStatusLabel(event.Notes)
 	}
 
 	return "Reported"
@@ -39,10 +39,63 @@ func EventStatusLabel(event earnings.Event) string {
 
 func EventStatusClass(event earnings.Event) string {
 	if IsEstimatedEvent(event) {
-		return "event-status estimated-status"
+		return UpcomingStatusClass(event.Notes)
 	}
 
 	return "event-status reported-status"
+}
+
+func PortfolioEventStatusLabel(event earnings.PortfolioEvent) string {
+	return earnings.UpcomingStatusLabel(event.Notes)
+}
+
+func PortfolioEventStatusClass(event earnings.PortfolioEvent) string {
+	return UpcomingStatusClass(event.Notes)
+}
+
+func NextNDaysEventsSummary(events []earnings.PortfolioEvent, days int) string {
+	count := countEventsWithinDays(events, days, "")
+	return fmt.Sprintf("%d earnings", count)
+}
+
+func countEventsWithinDays(events []earnings.PortfolioEvent, days int, status string) int {
+	if days <= 0 {
+		return 0
+	}
+
+	today := time.Now().Truncate(24 * time.Hour)
+	end := today.AddDate(0, 0, days)
+	count := 0
+
+	for _, event := range events {
+		eventDate, err := time.Parse("2006-01-02", strings.TrimSpace(event.EventDate))
+		if err != nil {
+			continue
+		}
+		eventDate = eventDate.Truncate(24 * time.Hour)
+		if eventDate.Before(today) || eventDate.After(end) {
+			continue
+		}
+		if status != "" && !strings.EqualFold(PortfolioEventStatusLabel(event), status) {
+			continue
+		}
+		count++
+	}
+
+	return count
+}
+
+func UpcomingStatusClass(notes string) string {
+	switch earnings.UpcomingStatusLabel(notes) {
+	case "CONFIRMED":
+		return "event-status confirmed-status"
+	case "PROJECTED":
+		return "event-status projected-status"
+	case "ESTIMATED":
+		return "event-status estimated-status"
+	default:
+		return "event-status unknown-status"
+	}
 }
 
 func SECCompanyFilingsURL(ticker string) string {
@@ -52,74 +105,6 @@ func SECCompanyFilingsURL(ticker string) string {
 	}
 
 	return "https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=" + url.QueryEscape(ticker) + "&owner=exclude&count=40"
-}
-
-func FiscalQuarterLabel(ticker string, value string) string {
-	value = strings.TrimSpace(value)
-	if value == "" || strings.EqualFold(value, "n/a") {
-		return "n/a"
-	}
-
-	fields := strings.Fields(value)
-	if len(fields) == 2 {
-		first := strings.ToUpper(fields[0])
-		second := strings.ToUpper(fields[1])
-
-		if strings.HasPrefix(first, "Q") {
-			return first + " FY" + fields[1]
-		}
-
-		if strings.HasPrefix(second, "Q") {
-			return second + " FY" + fields[0]
-		}
-	}
-
-	periodEnd, err := time.Parse("2006-01-02", value)
-	if err != nil {
-		return value
-	}
-
-	fyEndMonth := fiscalYearEndMonth(ticker)
-	fyStartMonth := time.Month(int(fyEndMonth)%12 + 1)
-
-	offset := (int(periodEnd.Month()) - int(fyStartMonth) + 12) % 12
-	quarter := offset/3 + 1
-
-	fiscalYear := periodEnd.Year()
-	if periodEnd.Month() > fyEndMonth {
-		fiscalYear++
-	}
-
-	return fmt.Sprintf("Q%d FY%d", quarter, fiscalYear)
-}
-
-func FiscalQuarterLabelForEvent(ticker string, value string, eventDate string) string {
-	label := FiscalQuarterLabel(ticker, value)
-	if !isMissingValue(label) {
-		return label
-	}
-
-	reportDate, err := time.Parse("2006-01-02", strings.TrimSpace(eventDate))
-	if err != nil {
-		return "n/a"
-	}
-
-	quarterStartMonth := time.Month(((int(reportDate.Month())-1)/3)*3 + 1)
-	periodEnd := time.Date(reportDate.Year(), quarterStartMonth, 1, 0, 0, 0, 0, reportDate.Location()).AddDate(0, 0, -1)
-
-	return FiscalQuarterLabel(ticker, periodEnd.Format("2006-01-02"))
-}
-func fiscalYearEndMonth(ticker string) time.Month {
-	switch strings.ToUpper(strings.TrimSpace(ticker)) {
-	case "BABA":
-		return time.March
-	case "AAPL":
-		return time.September
-	case "NVDA", "CRWD", "SNOW":
-		return time.January
-	default:
-		return time.December
-	}
 }
 
 func DisplayValue(value string) string {
@@ -141,7 +126,19 @@ func DisplayEPSValue(value string, notes string, field string) string {
 		return "n/a"
 	}
 
+	if earnings.IsSuspiciousEPSValue(value, notes) {
+		return "n/a"
+	}
+
 	return value
+}
+
+func EPSBasisSuffix(notes string) string {
+	basis := earnings.ExtractEPSBasis(notes)
+	if basis == "" || basis == "unknown" {
+		return ""
+	}
+	return " (" + basis + ")"
 }
 
 func LatestEPSLabel(events []earnings.Event) string {
@@ -266,7 +263,7 @@ func UpcomingEvents(events []earnings.Event) []earnings.Event {
 			continue
 		}
 
-		if IsEstimatedEvent(event) {
+		if IsEstimatedEvent(event) && earnings.IsDisplayableUpcomingNotes(event.Notes) {
 			result = append(result, event)
 		}
 	}
@@ -274,6 +271,10 @@ func UpcomingEvents(events []earnings.Event) []earnings.Event {
 	sort.SliceStable(result, func(i, j int) bool {
 		return parseEventDate(result[i].EventDate).Before(parseEventDate(result[j].EventDate))
 	})
+
+	if len(result) > 1 {
+		return result[:1]
+	}
 
 	return result
 }
@@ -287,7 +288,7 @@ func ReportedEvents(events []earnings.Event) []earnings.Event {
 		}
 
 		if !IsEstimatedEvent(event) {
-			if allReactionsNA(event) {
+			if allReactionsNA(event) && !hasUsefulEPS(event) {
 				continue
 			}
 			result = append(result, event)
@@ -299,6 +300,16 @@ func ReportedEvents(events []earnings.Event) []earnings.Event {
 	})
 
 	return result
+}
+
+func hasUsefulEPS(event earnings.Event) bool {
+	if !isMissingValue(event.EPSEstimate) && !isZeroValue(event.EPSEstimate) {
+		return true
+	}
+	if !isMissingValue(event.EPSActual) && !isZeroValue(event.EPSActual) {
+		return true
+	}
+	return false
 }
 
 func allReactionsNA(event earnings.Event) bool {
@@ -331,28 +342,29 @@ func parseEventDate(value string) time.Time {
 	return parsed
 }
 func InsiderSummaryLabel(transactions []insiders.Transaction) string {
-	buys := 0
-	sells := 0
-
-	for _, transaction := range transactions {
-		label := strings.ToLower(strings.TrimSpace(transaction.TransactionLabel))
-		code := strings.ToLower(strings.TrimSpace(transaction.TransactionCode))
-
-		if strings.Contains(label, "purchase") || strings.Contains(code, "buy") {
-			buys++
-			continue
-		}
-
-		if strings.Contains(label, "sale") || strings.Contains(code, "sell") {
-			sells++
-		}
-	}
-
-	return fmt.Sprintf("%d buys / %d sells", buys, sells)
+	return InsiderTickerSummaryFor("", "", transactions).SignalLabel
 }
 
 func InsiderCardLabel(transactions []insiders.Transaction, profile tickeridentity.Profile) string {
-	return InsiderSummaryLabel(transactions)
+	summary := InsiderTickerSummaryFor("", profile.CompanyName, transactions)
+
+	if summary.TransactionCount == 0 {
+		if profile.IsADR || profile.IsForeignIssuer {
+			return "Coverage limited"
+		}
+		return "No insider data"
+	}
+
+	switch summary.SignalLabel {
+	case "Bullish accumulation":
+		return fmt.Sprintf("Bullish: %d open-market buy(s)", summary.OpenMarketBuys)
+	case "Bearish distribution":
+		return fmt.Sprintf("Bearish: %d open-market sell(s)", summary.OpenMarketSells)
+	case "Automatic / neutral":
+		return fmt.Sprintf("Routine: %d routine row(s)", summary.AutomaticSales+summary.Grants+summary.OptionExercises+summary.NonOpenMarket)
+	default:
+		return fmt.Sprintf("Mixed: %d buys / %d sells", summary.OpenMarketBuys, summary.OpenMarketSells)
+	}
 }
 
 func NasdaqInsiderActivityURL(ticker string) string {
@@ -398,4 +410,283 @@ func AnalystTargetSubtextClass(target analyst.PriceTarget) string {
 	}
 
 	return "reaction-neutral"
+}
+
+type InsiderTransactionClassification struct {
+	Label        string
+	Tone         string
+	Class        string
+	IsOpenMarket bool
+}
+
+type InsiderTickerSummary struct {
+	Ticker                string
+	CompanyName           string
+	TransactionCount      int
+	OpenMarketBuys        int
+	OpenMarketBuyShares   int64
+	OpenMarketSells       int
+	OpenMarketSellShares  int64
+	AutomaticSales        int
+	AutomaticSaleShares   int64
+	Grants                int
+	OptionExercises       int
+	NonOpenMarket         int
+	NonOpenMarketShares   int64
+	NetOpenMarketShares   int64
+	NetOpenMarketValue    float64
+	LatestFilingDate      string
+	LatestTransactionDate string
+	LatestTransaction     string
+	SignalLabel           string
+	SignalClass           string
+	SignalDetail          string
+}
+
+type InsiderPortfolioSummary struct {
+	TrackedTickers       int
+	Bullish              int
+	Bearish              int
+	Neutral              int
+	Automatic            int
+	OpenMarketBuys       int
+	OpenMarketBuyShares  int64
+	OpenMarketSells      int
+	OpenMarketSellShares int64
+	LatestFilingDate     string
+}
+
+type InsiderPageData struct {
+	Notice               string
+	SelectedTicker       string
+	SelectedCompanyName  string
+	SelectedSummary      InsiderTickerSummary
+	SelectedTransactions []insiders.Transaction
+	HasSelected          bool
+	PortfolioSummary     InsiderPortfolioSummary
+	WatchlistSummaries   []InsiderTickerSummary
+}
+
+func InsiderTransactionClassificationFor(transaction insiders.Transaction) InsiderTransactionClassification {
+	label := strings.ToLower(strings.TrimSpace(transaction.TransactionLabel))
+	code := strings.ToLower(strings.TrimSpace(transaction.TransactionCode))
+	name := strings.ToLower(strings.TrimSpace(transaction.Name))
+
+	containsAny := func(value string, keywords ...string) bool {
+		for _, keyword := range keywords {
+			if strings.Contains(value, keyword) {
+				return true
+			}
+		}
+		return false
+	}
+
+	switch {
+	case containsAny(label, "purchase", "buy", "acquisition") || code == "p" || code == "buy":
+		return InsiderTransactionClassification{Label: "Open-market buy", Tone: "bullish", Class: "insider-signal-bullish", IsOpenMarket: true}
+	case containsAny(label, "automatic sale", "automatic disposition", "10b5-1", "planned sale") || containsAny(name, "10b5-1", "automatic"):
+		return InsiderTransactionClassification{Label: "Automatic sale", Tone: "automatic", Class: "insider-signal-automatic"}
+	case containsAny(label, "sale", "sell") || code == "s" || code == "sell":
+		if containsAny(label, "disposition", "non-open") || containsAny(name, "non-open", "disposition") {
+			return InsiderTransactionClassification{Label: "Non-open-market disposition", Tone: "neutral", Class: "insider-signal-neutral"}
+		}
+		return InsiderTransactionClassification{Label: "Open-market sell", Tone: "bearish", Class: "insider-signal-bearish", IsOpenMarket: true}
+	case containsAny(label, "grant", "award") || code == "g" || code == "a":
+		return InsiderTransactionClassification{Label: "Grant / award", Tone: "neutral", Class: "insider-signal-neutral"}
+	case containsAny(label, "option exercise", "exercise") || code == "m" || code == "x":
+		return InsiderTransactionClassification{Label: "Option exercise", Tone: "neutral", Class: "insider-signal-neutral"}
+	case containsAny(label, "disposition") || code == "d" || code == "j":
+		return InsiderTransactionClassification{Label: "Non-open-market disposition", Tone: "neutral", Class: "insider-signal-neutral"}
+	default:
+		return InsiderTransactionClassification{Label: "Other / non-open-market", Tone: "neutral", Class: "insider-signal-neutral"}
+	}
+}
+
+func InsiderTickerSummaryFor(ticker string, companyName string, transactions []insiders.Transaction) InsiderTickerSummary {
+	ticker = strings.ToUpper(strings.TrimSpace(ticker))
+	companyName = strings.TrimSpace(companyName)
+
+	summary := InsiderTickerSummary{
+		Ticker:      ticker,
+		CompanyName: companyName,
+	}
+
+	var latestFiling time.Time
+	var latestTransaction time.Time
+
+	for _, transaction := range transactions {
+		summary.TransactionCount++
+		classification := InsiderTransactionClassificationFor(transaction)
+		shares := transaction.Shares
+		value := transaction.Value
+
+		if classification.IsOpenMarket {
+			if strings.Contains(strings.ToLower(classification.Label), "buy") {
+				summary.OpenMarketBuys++
+				summary.OpenMarketBuyShares += shares
+				summary.NetOpenMarketShares += shares
+				summary.NetOpenMarketValue += value
+			} else {
+				summary.OpenMarketSells++
+				summary.OpenMarketSellShares += shares
+				summary.NetOpenMarketShares -= shares
+				summary.NetOpenMarketValue -= value
+			}
+		}
+
+		switch classification.Label {
+		case "Automatic sale":
+			summary.AutomaticSales++
+			summary.AutomaticSaleShares += shares
+		case "Grant / award":
+			summary.Grants++
+		case "Option exercise":
+			summary.OptionExercises++
+		case "Non-open-market disposition":
+			summary.NonOpenMarket++
+			summary.NonOpenMarketShares += shares
+		case "Other / non-open-market":
+			summary.NonOpenMarket++
+			summary.NonOpenMarketShares += shares
+		}
+
+		if parsed, err := time.Parse("2006-01-02", strings.TrimSpace(transaction.FilingDate)); err == nil && parsed.After(latestFiling) {
+			latestFiling = parsed
+			summary.LatestFilingDate = parsed.Format("Jan 2, 2006")
+		}
+		if parsed, err := time.Parse("2006-01-02", strings.TrimSpace(transaction.TransactionDate)); err == nil && parsed.After(latestTransaction) {
+			latestTransaction = parsed
+			summary.LatestTransactionDate = parsed.Format("Jan 2, 2006")
+			summary.LatestTransaction = classification.Label
+		}
+	}
+
+	switch {
+	case summary.TransactionCount == 0:
+		summary.SignalLabel = "No insider data"
+		summary.SignalClass = "insider-signal-unavailable"
+		summary.SignalDetail = "No cached insider transactions are available yet."
+	case summary.OpenMarketBuys > summary.OpenMarketSells && summary.NetOpenMarketShares > 0:
+		summary.SignalLabel = "Bullish accumulation"
+		summary.SignalClass = "insider-signal-bullish"
+		summary.SignalDetail = fmt.Sprintf("%d open-market buy(s) versus %d sell(s).", summary.OpenMarketBuys, summary.OpenMarketSells)
+	case summary.OpenMarketSells > summary.OpenMarketBuys && summary.NetOpenMarketShares < 0:
+		summary.SignalLabel = "Bearish distribution"
+		summary.SignalClass = "insider-signal-bearish"
+		summary.SignalDetail = fmt.Sprintf("%d open-market sell(s) versus %d buy(s).", summary.OpenMarketSells, summary.OpenMarketBuys)
+	case summary.AutomaticSales > 0 && summary.OpenMarketBuys == 0 && summary.OpenMarketSells == 0:
+		summary.SignalLabel = "Automatic / neutral"
+		summary.SignalClass = "insider-signal-automatic"
+		summary.SignalDetail = fmt.Sprintf("%d automatic or routine transaction(s).", summary.AutomaticSales)
+	default:
+		summary.SignalLabel = "Mixed / neutral"
+		summary.SignalClass = "insider-signal-neutral"
+		summary.SignalDetail = fmt.Sprintf("%d open-market buy(s), %d open-market sell(s), and %d routine transaction(s).", summary.OpenMarketBuys, summary.OpenMarketSells, summary.AutomaticSales+summary.Grants+summary.OptionExercises+summary.NonOpenMarket)
+	}
+
+	return summary
+}
+
+func InsiderTransactionSignalClass(transaction insiders.Transaction) string {
+	return InsiderTransactionClassificationFor(transaction).Class
+}
+
+func InsiderTransactionSignalLabel(transaction insiders.Transaction) string {
+	return InsiderTransactionClassificationFor(transaction).Label
+}
+
+func InsiderTransactionSignalTone(transaction insiders.Transaction) string {
+	return InsiderTransactionClassificationFor(transaction).Tone
+}
+
+func InsiderCurrency(value float64) string {
+	if value == 0 {
+		return "n/a"
+	}
+	negative := value < 0
+	if negative {
+		value = math.Abs(value)
+	}
+	formatted := fmt.Sprintf("$%.0f", value)
+	if negative {
+		return "-" + formatted
+	}
+	return formatted
+}
+
+func InsiderShares(value int64) string {
+	if value == 0 {
+		return "n/a"
+	}
+	return fmt.Sprintf("%s shares", formatIntegerWithCommas(value))
+}
+
+func BuildInsiderPortfolioSummary(summaries []InsiderTickerSummary) InsiderPortfolioSummary {
+	portfolio := InsiderPortfolioSummary{
+		TrackedTickers: len(summaries),
+	}
+
+	for _, summary := range summaries {
+		portfolio.OpenMarketBuys += summary.OpenMarketBuys
+		portfolio.OpenMarketBuyShares += summary.OpenMarketBuyShares
+		portfolio.OpenMarketSells += summary.OpenMarketSells
+		portfolio.OpenMarketSellShares += summary.OpenMarketSellShares
+
+		switch summary.SignalClass {
+		case "insider-signal-bullish":
+			portfolio.Bullish++
+		case "insider-signal-bearish":
+			portfolio.Bearish++
+		case "insider-signal-automatic":
+			portfolio.Automatic++
+		default:
+			portfolio.Neutral++
+		}
+
+		if summary.LatestFilingDate != "" {
+			if portfolio.LatestFilingDate == "" {
+				portfolio.LatestFilingDate = summary.LatestFilingDate
+				continue
+			}
+
+			current, errCurrent := time.Parse("Jan 2, 2006", portfolio.LatestFilingDate)
+			candidate, errCandidate := time.Parse("Jan 2, 2006", summary.LatestFilingDate)
+			if errCurrent != nil && errCandidate == nil {
+				portfolio.LatestFilingDate = summary.LatestFilingDate
+				continue
+			}
+			if errCurrent == nil && errCandidate == nil && candidate.After(current) {
+				portfolio.LatestFilingDate = summary.LatestFilingDate
+			}
+		}
+	}
+
+	return portfolio
+}
+
+func formatIntegerWithCommas(value int64) string {
+	negative := value < 0
+	if negative {
+		value = -value
+	}
+	digits := fmt.Sprintf("%d", value)
+	if len(digits) <= 3 {
+		if negative {
+			return "-" + digits
+		}
+		return digits
+	}
+
+	parts := []string{}
+	for len(digits) > 3 {
+		parts = append([]string{digits[len(digits)-3:]}, parts...)
+		digits = digits[:len(digits)-3]
+	}
+	parts = append([]string{digits}, parts...)
+
+	result := strings.Join(parts, ",")
+	if negative {
+		return "-" + result
+	}
+	return result
 }

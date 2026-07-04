@@ -45,7 +45,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><link rel=\"stylesheet\" href=\"/static/css/app.css\"><link rel=\"stylesheet\" href=\"/static/css/overrides.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><div id=\"loadingOverlay\" class=\"loading-overlay\" hidden><div class=\"loading-card\"><div class=\"spinner\"></div><h3>Working on it...</h3><p>Loading. This might take a while.</p></div></div><main class=\"container\"><nav class=\"app-nav\"><ul><li><div class=\"brand-stack\"><strong class=\"brand\">Earnings Intel</strong> <span>Earnings, insider activity & catalyst intelligence</span></div></li></ul><ul><li><a class=\"nav-link\" href=\"/\">Home</a></li><li><a class=\"nav-link\" href=\"/portfolio\">Portfolio</a></li><li><a class=\"nav-link\" href=\"/calendar\">Calendar</a></li></ul></nav>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 2, "</title><link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css\"><link rel=\"stylesheet\" href=\"/static/css/app.css\"><link rel=\"stylesheet\" href=\"/static/css/overrides.css\"><script src=\"https://unpkg.com/htmx.org@2.0.4\"></script></head><body><div id=\"loadingOverlay\" class=\"loading-overlay\" hidden><div class=\"loading-card\"><div class=\"spinner\"></div><h3>Working on it...</h3><p>Loading. This might take a while.</p></div></div><main class=\"container\"><nav class=\"app-nav\"><ul><li><div class=\"brand-stack\"><strong class=\"brand\">Earnings Intel</strong> <span>Earnings and insider intelligence</span></div></li></ul><ul><li><a class=\"nav-link\" href=\"/\">Home</a></li><li><a class=\"nav-link\" href=\"/portfolio\">Portfolio</a></li><li><a class=\"nav-link\" href=\"/calendar\">Calendar</a></li><li><a class=\"nav-link\" href=\"/insiders\">Insiders</a></li></ul></nav>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -57,7 +57,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 			var templ_7745c5c3_Var3 string
 			templ_7745c5c3_Var3, templ_7745c5c3_Err = templ.JoinStringErrs(bulkMessage)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 46, Col: 13}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 47, Col: 13}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var3))
 			if templ_7745c5c3_Err != nil {
@@ -69,7 +69,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 			}
 		}
 		if title == "Home" {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<section class=\"panel home-hero\"><div class=\"kicker\">Earnings Intel</div><h1>Portfolio earnings intelligence, without the spreadsheet chaos.</h1><p>Track upcoming earnings, post-earnings reactions, insider activity, and catalyst signals across your portfolio from one clean dashboard.</p><div class=\"home-actions\"><a href=\"/calendar\" role=\"button\">Open earnings calendar</a> <a href=\"/portfolio\" role=\"button\" class=\"secondary\">Manage portfolio</a></div></section><section class=\"home-grid feature-grid\"><div class=\"panel feature-card\"><div class=\"kicker\">Portfolio</div><h3>Bulk portfolio input</h3><p>Paste dozens of tickers at once, resolve company names, and manage tracked positions.</p><a href=\"/portfolio\" class=\"nav-link\">Manage portfolio ?</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Calendar</div><h3>Upcoming earnings</h3><p>See estimated earnings dates for portfolio companies, sorted by nearest event.</p><a href=\"/calendar\" class=\"nav-link\">View calendar ?</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Reactions</div><h3>Post-earnings moves</h3><p>Review 1D, 3D, and 1W stock reactions after reported earnings.</p><a href=\"/calendar\" class=\"nav-link\">Review reactions ?</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Ticker Research</div><h3>Company drilldowns</h3><p>Open any ticker to view earnings history, estimates, actuals, and reaction windows.</p><a href=\"/portfolio\" class=\"nav-link\">Pick a ticker ?</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Insiders</div><h3>Insider activity</h3><p>Track insider buying and selling patterns around earnings, drawdowns, and catalysts.</p><span class=\"feature-status live-status\">Planned</span></div><div class=\"panel feature-card\"><div class=\"kicker\">Signals</div><h3>Catalyst scoring</h3><p>Rank setups using earnings surprise, reaction strength, insider activity, and momentum.</p><span class=\"feature-status live-status\">Planned</span></div><div class=\"panel feature-card\"><div class=\"kicker\">Filings</div><h3>SEC filing monitor</h3><p>Surface new filings, ownership changes, and company disclosures for tracked positions.</p><span class=\"feature-status live-status\">Planned</span></div><div class=\"panel feature-card\"><div class=\"kicker\">Alerts</div><h3>Catalyst alerts</h3><p>Flag upcoming earnings, unusual insider activity, and important post-event moves.</p><span class=\"feature-status live-status\">Planned</span></div></section>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 5, "<section class=\"panel home-hero\"><div class=\"kicker\">Earnings Intel</div><h1>Portfolio earnings intelligence, without the spreadsheet chaos.</h1><p>Track upcoming earnings, reported quarters, post-event reactions, insider activity, and analyst context across your portfolio from one clean dashboard.</p><div class=\"home-actions\"><a href=\"/calendar\" role=\"button\">Open earnings calendar</a> <a href=\"/portfolio\" role=\"button\" class=\"secondary\">Manage portfolio</a></div></section><section class=\"home-grid feature-grid\"><div class=\"panel feature-card\"><div class=\"kicker\">Portfolio</div><h3>Bulk portfolio input</h3><p>Paste dozens of tickers at once, resolve company names, and manage tracked positions.</p><a href=\"/portfolio\" class=\"nav-link\">Manage portfolio</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Calendar</div><h3>Upcoming earnings</h3><p>See estimated earnings dates for portfolio companies, sorted by nearest event.</p><a href=\"/calendar\" class=\"nav-link\">View calendar</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Reactions</div><h3>Post-earnings moves</h3><p>Review 1D, 3D, and 1W stock reactions after reported earnings.</p><a href=\"/calendar\" class=\"nav-link\">Review reactions</a></div><div class=\"panel feature-card\"><div class=\"kicker\">Insiders</div><h3>Insider tracking</h3><p>Review open-market buys, open-market sells, grants, exercises, and routine filings in one view.</p><a href=\"/insiders\" class=\"nav-link\">Open insiders</a></div></section>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -91,7 +91,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 			var templ_7745c5c3_Var4 string
 			templ_7745c5c3_Var4, templ_7745c5c3_Err = templ.JoinStringErrs(fmt.Sprint(len(items)))
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 156, Col: 27}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 129, Col: 27}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var4))
 			if templ_7745c5c3_Err != nil {
@@ -119,7 +119,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 					var templ_7745c5c3_Var5 templ.SafeURL
 					templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinURLErrs("/ticker/" + item.Ticker)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 177, Col: 58}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 150, Col: 58}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 					if templ_7745c5c3_Err != nil {
@@ -132,20 +132,20 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 					var templ_7745c5c3_Var6 string
 					templ_7745c5c3_Var6, templ_7745c5c3_Err = templ.JoinStringErrs(item.Ticker)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 177, Col: 74}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 150, Col: 74}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var6))
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
-					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</a></td><td>")
+					templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 14, "</a></td><td class=\"company-cell\">")
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}
 					var templ_7745c5c3_Var7 string
 					templ_7745c5c3_Var7, templ_7745c5c3_Err = templ.JoinStringErrs(item.CompanyName)
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 178, Col: 22}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 151, Col: 46}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var7))
 					if templ_7745c5c3_Err != nil {
@@ -158,7 +158,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 					var templ_7745c5c3_Var8 templ.SafeURL
 					templ_7745c5c3_Var8, templ_7745c5c3_Err = templ.JoinURLErrs("/portfolio/" + fmt.Sprint(item.ID) + "/delete")
 					if templ_7745c5c3_Err != nil {
-						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 180, Col: 76}
+						return templ.Error{Err: templ_7745c5c3_Err, FileName: `templates/layout.templ`, Line: 153, Col: 76}
 					}
 					_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var8))
 					if templ_7745c5c3_Err != nil {
@@ -179,7 +179,7 @@ func Layout(title string, items []watchlist.Item, bulkMessage string) templ.Comp
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</main><script>\ndocument.addEventListener(\"submit\", function(event) {\nvar form = event.target;\n\nif (!form.matches(\"[data-loading-form]\")) {\nreturn;\n}\n\nvar overlay = document.getElementById(\"loadingOverlay\");\nif (overlay) {\noverlay.hidden = false;\n}\n\nvar button = form.querySelector(\"button[type='submit']\");\nif (button) {\nbutton.disabled = true;\nbutton.textContent = form.getAttribute(\"data-loading-text\") || \"Working...\";\n}\n});\n</script></body></html>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 19, "</main><script>\r\ndocument.addEventListener(\"submit\", function(event) {\r\nvar form = event.target;\r\n\r\nif (!form.matches(\"[data-loading-form]\")) {\r\nreturn;\r\n}\r\n\r\nvar overlay = document.getElementById(\"loadingOverlay\");\r\nif (overlay) {\r\noverlay.hidden = false;\r\n}\r\n\r\nvar button = form.querySelector(\"button[type='submit']\");\r\nif (button) {\r\nbutton.disabled = true;\r\nbutton.textContent = form.getAttribute(\"data-loading-text\") || \"Working...\";\r\n}\r\n});\r\n</script></body></html>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

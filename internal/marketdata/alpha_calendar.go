@@ -5,10 +5,10 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"insider-earnings-tracker/internal/earnings"
 )
@@ -21,7 +21,9 @@ type AlphaVantageCalendarClient struct {
 func NewAlphaVantageCalendarClient(apiKey string) *AlphaVantageCalendarClient {
 	return &AlphaVantageCalendarClient{
 		apiKey: strings.TrimSpace(apiKey),
-		client: &http.Client{},
+		client: &http.Client{
+			Timeout: 12 * time.Second,
+		},
 	}
 }
 
@@ -108,30 +110,22 @@ func (c *AlphaVantageCalendarClient) fetchCalendar(ctx context.Context, ticker s
 			continue
 		}
 
-		quarter := csvValue(record, index, "fiscaldateending")
-		if quarter == "" {
-			quarter = "upcoming"
-		}
-
 		estimate := csvValue(record, index, "estimate")
 		estimateReported := estimate != ""
 		if estimate == "" {
-			log.Printf("EPS estimate treated as missing provider=alpha_calendar ticker=%s date=%s", symbol, eventDate)
 			estimate = "n/a"
 		}
-		log.Printf("EPS actual treated as missing provider=alpha_calendar ticker=%s date=%s", symbol, eventDate)
 
 		events = append(events, earnings.Event{
 			Ticker:        symbol,
 			EventDate:     eventDate,
-			Quarter:       quarter,
 			EPSEstimate:   estimate,
 			EPSActual:     "n/a",
 			ReactionPct:   "n/a",
 			Reaction1DPct: "n/a",
 			Reaction3DPct: "n/a",
 			Reaction1WPct: "n/a",
-			Notes:         epsStateNotes("Upcoming: Alpha Vantage calendar", estimateReported, false),
+			Notes:         epsStateNotes("Upcoming: Alpha Vantage calendar | source_confidence=estimated", estimateReported, false),
 		})
 	}
 

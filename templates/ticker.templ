@@ -36,7 +36,7 @@ templ TickerPage(ticker string, events []earnings.Event, insiderCardLabel string
 <li>
 <div class="brand-stack">
 <strong class="brand">Earnings Intel</strong>
-<span>Earnings, insider activity & catalyst intelligence</span>
+<span>Earnings and insider intelligence</span>
 </div>
 </li>
 </ul>
@@ -44,6 +44,7 @@ templ TickerPage(ticker string, events []earnings.Event, insiderCardLabel string
 <li><a class="nav-link" href="/">Home</a></li>
 <li><a class="nav-link" href="/portfolio">Portfolio</a></li>
 <li><a class="nav-link" href="/calendar">Calendar</a></li>
+<li><a class="nav-link" href="/insiders">Insiders</a></li>
 </ul>
 </nav>
 
@@ -60,7 +61,7 @@ if syncMessage != "" {
 <h1>{ ticker }</h1>
 </div>
 
-<p>Earnings, estimated upcoming events, and post-event reaction windows.</p>
+<p>Earnings, upcoming events, and post-event reaction windows.</p>
 
 <div class="stat-grid ticker-stat-grid">
 <div class="stat-card">
@@ -115,8 +116,8 @@ if LatestEPSLabel(events) != "" {
 <section class="panel">
 <div class="panel-header compact-header">
 <div>
-<h3>Upcoming earnings</h3>
-<p>Estimated future earnings events for this ticker.</p>
+<h3>Next upcoming earning</h3>
+<p>Next known upcoming earnings date with source confidence shown.</p>
 </div>
 </div>
 
@@ -145,7 +146,7 @@ i
 
 if len(ReportedEvents(events)) == 0 {
 <div class="empty-state">
-No reported earnings found yet. History depends on FMP/Alpha availability and provider limits.
+No reported earnings found yet. Sync earnings history for this ticker.
 </div>
 } else {
 @tickerEarningsTable(ticker, ReportedEvents(events), false)
@@ -293,8 +294,6 @@ templ tickerEarningsTable(ticker string, events []earnings.Event, isUpcoming boo
 <thead>
 <tr>
 <th>Date</th>
-<th>Status</th>
-<th>Fiscal quarter</th>
 <th>Estimate</th>
 if !isUpcoming {
 <th>Actual</th>
@@ -308,16 +307,6 @@ if !isUpcoming {
 for _, event := range events {
 <tr>
 <td>{ event.EventDate }</td>
-if isUpcoming {
-<td><span class={ EventStatusClass(event) }>{ EventStatusLabel(event) }</span></td>
-} else {
-<td>
-<a class={ EventStatusClass(event) } href={ SECCompanyFilingsURL(ticker) } target="_blank" rel="noopener noreferrer" title="Open SEC EDGAR company filings">
-{ EventStatusLabel(event) }
-</a>
-</td>
-}
-<td>{ FiscalQuarterLabelForEvent(ticker, event.Quarter, event.EventDate) }</td>
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSEstimate, event.Notes, "estimate") }</td>
 if !isUpcoming {
 <td class="numeric-cell">{ DisplayEPSValue(event.EPSActual, event.Notes, "actual") }</td>

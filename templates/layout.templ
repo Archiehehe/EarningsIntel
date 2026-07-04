@@ -30,7 +30,7 @@ templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <li>
 <div class="brand-stack">
 <strong class="brand">Earnings Intel</strong>
-<span>Earnings, insider activity & catalyst intelligence</span>
+<span>Earnings and insider intelligence</span>
 </div>
 </li>
 </ul>
@@ -38,6 +38,7 @@ templ Layout(title string, items []watchlist.Item, bulkMessage string) {
 <li><a class="nav-link" href="/">Home</a></li>
 <li><a class="nav-link" href="/portfolio">Portfolio</a></li>
 <li><a class="nav-link" href="/calendar">Calendar</a></li>
+<li><a class="nav-link" href="/insiders">Insiders</a></li>
 </ul>
 </nav>
 
@@ -52,8 +53,8 @@ if title == "Home" {
 <div class="kicker">Earnings Intel</div>
 <h1>Portfolio earnings intelligence, without the spreadsheet chaos.</h1>
 <p>
-Track upcoming earnings, post-earnings reactions, insider activity, and catalyst signals
-across your portfolio from one clean dashboard.
+Track upcoming earnings, reported quarters, post-event reactions, insider activity, and
+analyst context across your portfolio from one clean dashboard.
 </p>
 
 <div class="home-actions">
@@ -67,56 +68,28 @@ across your portfolio from one clean dashboard.
 <div class="kicker">Portfolio</div>
 <h3>Bulk portfolio input</h3>
 <p>Paste dozens of tickers at once, resolve company names, and manage tracked positions.</p>
-<a href="/portfolio" class="nav-link">Manage portfolio ?</a>
+<a href="/portfolio" class="nav-link">Manage portfolio</a>
 </div>
 
 <div class="panel feature-card">
 <div class="kicker">Calendar</div>
 <h3>Upcoming earnings</h3>
 <p>See estimated earnings dates for portfolio companies, sorted by nearest event.</p>
-<a href="/calendar" class="nav-link">View calendar ?</a>
+<a href="/calendar" class="nav-link">View calendar</a>
 </div>
 
 <div class="panel feature-card">
 <div class="kicker">Reactions</div>
 <h3>Post-earnings moves</h3>
 <p>Review 1D, 3D, and 1W stock reactions after reported earnings.</p>
-<a href="/calendar" class="nav-link">Review reactions ?</a>
-</div>
-
-<div class="panel feature-card">
-<div class="kicker">Ticker Research</div>
-<h3>Company drilldowns</h3>
-<p>Open any ticker to view earnings history, estimates, actuals, and reaction windows.</p>
-<a href="/portfolio" class="nav-link">Pick a ticker ?</a>
+<a href="/calendar" class="nav-link">Review reactions</a>
 </div>
 
 <div class="panel feature-card">
 <div class="kicker">Insiders</div>
-<h3>Insider activity</h3>
-<p>Track insider buying and selling patterns around earnings, drawdowns, and catalysts.</p>
-<span class="feature-status live-status">Planned</span>
-</div>
-
-<div class="panel feature-card">
-<div class="kicker">Signals</div>
-<h3>Catalyst scoring</h3>
-<p>Rank setups using earnings surprise, reaction strength, insider activity, and momentum.</p>
-<span class="feature-status live-status">Planned</span>
-</div>
-
-<div class="panel feature-card">
-<div class="kicker">Filings</div>
-<h3>SEC filing monitor</h3>
-<p>Surface new filings, ownership changes, and company disclosures for tracked positions.</p>
-<span class="feature-status live-status">Planned</span>
-</div>
-
-<div class="panel feature-card">
-<div class="kicker">Alerts</div>
-<h3>Catalyst alerts</h3>
-<p>Flag upcoming earnings, unusual insider activity, and important post-event moves.</p>
-<span class="feature-status live-status">Planned</span>
+<h3>Insider tracking</h3>
+<p>Review open-market buys, open-market sells, grants, exercises, and routine filings in one view.</p>
+<a href="/insiders" class="nav-link">Open insiders</a>
 </div>
 </section>
 } else if title == "Portfolio" || title == "Watchlist" {

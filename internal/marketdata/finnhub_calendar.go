@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -26,8 +25,6 @@ type finnhubCalendarRow struct {
 	Symbol          string   `json:"symbol"`
 	Date            string   `json:"date"`
 	Hour            string   `json:"hour"`
-	Year            int      `json:"year"`
-	Quarter         int      `json:"quarter"`
 	EPSEstimate     *float64 `json:"epsEstimate"`
 	EPSActual       *float64 `json:"epsActual"`
 	RevenueEstimate *float64 `json:"revenueEstimate"`
@@ -85,27 +82,20 @@ func (c *FinnhubCalendarClient) FetchCalendar(ctx context.Context, from string, 
 			continue
 		}
 
-		quarter := "upcoming"
-		if row.Year != 0 && row.Quarter != 0 {
-			quarter = fmt.Sprintf("%d Q%d", row.Year, row.Quarter)
-		}
-
 		estimate := formatNullableFloat(row.EPSEstimate)
 		actual := formatNullableFloat(row.EPSActual)
 		estimateReported := row.EPSEstimate != nil
 		actualReported := row.EPSActual != nil
 
 		if estimate == "" {
-			log.Printf("EPS estimate treated as missing provider=finnhub_calendar ticker=%s date=%s", ticker, eventDate)
 			estimate = "n/a"
 		}
 
 		if actual == "" {
-			log.Printf("EPS actual treated as missing provider=finnhub_calendar ticker=%s date=%s", ticker, eventDate)
 			actual = "n/a"
 		}
 
-		note := "Finnhub earnings calendar"
+		note := "Finnhub earnings calendar | source_confidence=estimated"
 		if strings.TrimSpace(row.Hour) != "" {
 			note = note + " - " + strings.TrimSpace(row.Hour)
 		}
@@ -114,7 +104,6 @@ func (c *FinnhubCalendarClient) FetchCalendar(ctx context.Context, from string, 
 		events = append(events, earnings.Event{
 			Ticker:        ticker,
 			EventDate:     eventDate,
-			Quarter:       quarter,
 			EPSEstimate:   estimate,
 			EPSActual:     actual,
 			ReactionPct:   "n/a",

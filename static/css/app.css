@@ -312,67 +312,41 @@ overflow: visible !important;
 border-radius: 10px;
 }
 
-.calendar-table {
-width: 100%;
-min-width: 1320px;
-}
-
 .calendar-table td,
 .calendar-table th {
-white-space: nowrap;
+	white-space: nowrap;
 }
 
-.calendar-table td:nth-child(3),
-.calendar-table th:nth-child(3) {
-min-width: 280px;
-white-space: normal;
-}
+
 
 .watchlist-table-scroll {
-max-height: none !important;
-overflow: visible !important;
+	max-height: none !important;
+	overflow: visible !important;
 }
 
 /* Calendar page layout: use page scroll, not inner table scroll */
 .calendar-container {
-max-width: 1220px !important;
-margin: 0 auto;
+	max-width: 1220px !important;
+	margin: 0 auto;
 }
 
 .calendar-container .panel {
-width: 100%;
+	width: 100%;
 }
 
 .calendar-container .table-wrap,
 .calendar-container .calendar-table-scroll {
-max-height: none !important;
-overflow: visible !important;
-}
-
-.calendar-table {
-width: 100% !important;
-min-width: 1400px !important;
-table-layout: auto;
-}
-
-.calendar-table th,
-.calendar-table td {
-white-space: nowrap;
-}
-
-.calendar-table th:nth-child(3),
-.calendar-table td:nth-child(3) {
-min-width: 320px;
-white-space: normal;
+	max-height: none !important;
+	overflow: visible !important;
 }
 
 html,
 body {
-overflow-x: auto !important;
+	overflow-x: auto !important;
 }
 
 /* Watchlist: also use page scroll instead of tiny internal table scroll */
 .watchlist-table-scroll {
-max-height: none !important;
-overflow: visible !important;
+	max-height: none !important;
+	overflow: visible !important;
 }

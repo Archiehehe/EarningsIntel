@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+
+	"insider-earnings-tracker/internal/tickerclass"
 )
 
 type Item struct {
 	ID          int64
 	Ticker      string
 	CompanyName string
+	TickerType  string
 	CreatedAt   string
 }
 
@@ -23,7 +26,7 @@ func NewRepository(db *sql.DB) *Repository {
 
 func (r *Repository) List(ctx context.Context) ([]Item, error) {
 	rows, err := r.db.QueryContext(ctx, `
-SELECT id, ticker, company_name, created_at
+SELECT id, ticker, company_name, COALESCE(ticker_type, 'unknown'), created_at
 FROM watchlist
 ORDER BY ticker ASC
 `)
@@ -37,7 +40,7 @@ ORDER BY ticker ASC
 	for rows.Next() {
 		var item Item
 
-		if err := rows.Scan(&item.ID, &item.Ticker, &item.CompanyName, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Ticker, &item.CompanyName, &item.TickerType, &item.CreatedAt); err != nil {
 			return nil, err
 		}
 
@@ -59,12 +62,15 @@ func (r *Repository) Create(ctx context.Context, ticker string, companyName stri
 		companyName = ticker
 	}
 
+	tickerType := tickerclass.Classify(ticker).String()
+
 	_, err := r.db.ExecContext(ctx, `
-INSERT INTO watchlist (ticker, company_name)
-VALUES (?, ?)
+INSERT INTO watchlist (ticker, company_name, ticker_type)
+VALUES (?, ?, ?)
 ON CONFLICT(ticker) DO UPDATE SET
-company_name = excluded.company_name
-`, ticker, companyName)
+company_name = excluded.company_name,
+ticker_type = excluded.ticker_type
+`, ticker, companyName, tickerType)
 
 	return err
 }
